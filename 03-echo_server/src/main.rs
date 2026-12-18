@@ -14,8 +14,8 @@ fn main() {
 
 fn do_stuff(mut stream: TcpStream) {
     println!("YUWA FONE LINGINGGG!!!!");
+    let mut buffer = [0u8; 1024];
     loop {
-        let mut buffer = [0u8; 1024];
         let size = match stream.read(&mut buffer) {
             Ok(0) => break,
             Ok(n) => n,
@@ -24,6 +24,12 @@ fn do_stuff(mut stream: TcpStream) {
                 break;
             }
         };
-        stream.write_all(&buffer[..size]).unwrap();
+        match stream.write_all(&buffer[..size]) {
+            Ok(_) => continue,
+            Err(e) => {
+                println!("Hold your end, broski: {}", e);
+                break;            
+            }
+        };
     }
 }
