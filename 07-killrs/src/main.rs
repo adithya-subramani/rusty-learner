@@ -5,9 +5,18 @@ use netstat2::{
     ProtocolSocketInfo,
     TcpState,
 };
-use sysinfo::{System, Pid};
+use sysinfo::{System, Pid, Process};
 use std::io::{self, Write};
 use std::collections::HashSet;
+
+enum TerminationResult {
+    Success,
+    ProcessNotFound,
+    IdentityChanged,
+    PortOwnershipLost,
+    SystemError,
+    KillFailed,
+}
 
 fn main() {
     let system = System::new_all().unwrap();
@@ -46,39 +55,29 @@ fn main() {
                     }
                     let pid = Pid::from_u32(id);
                     if let Some(process) = system.process(pid) {
-
-                        println!("PID: {}", pid);
-                        println!("Name: {:?}", process.name());
-                        println!("Executable: {:?}", process.exe());
-                        let memory_mb = process.memory() as f64 / 1048576.0;
-                        println!("Memory: {:.2} MiB", memory_mb);
+                        print_process_details(pid, process);
                         let original_start_time = process.start_time();
-                        println!("Start time: {}", original_start_time);
                         let terminate = confirm_termination();
                         if terminate {
-                            let fresh_system = match System::new_all() {
-                                Ok(s) => s,
-                                Err(e) => {
-                                    println!("Unable to revalidate process: {}", e);
-                                    continue;
+                            match safe_terminate(id, port, original_start_time) {
+                                TerminationResult::Success => {
+                                    println!("Done and dusted! Process was killed!");
                                 }
-                            };
-                            if let Some(fresh_process) = fresh_system.process(pid) {
-                                let jit_start_time = fresh_process.start_time();
-                                if original_start_time != jit_start_time {
+                                TerminationResult::ProcessNotFound => {
+                                    println!("Our target is already dead. Mission aborted!");
+                                }
+                                TerminationResult::IdentityChanged => {
                                     println!("Soneone poached our target already. Try again.");
-                                } else if !is_port_owned_by_pid(port, id) {
-                                    println!("The process no longer owns our target port. Aborting mission!");
-                                } else {
-                                    let success = fresh_process.kill();
-                                    if success {
-                                        println!("Done and dusted! Process was killed!");
-                                    } else {
-                                        println!("That process is invincible! Termination failed!");
-                                    }
                                 }
-                            } else {
-                                println!("Our target is already dead. Mission aborted!");
+                                TerminationResult::PortOwnershipLost => {
+                                    println!("The process no longer owns our target port. Aborting mission!");
+                                }
+                                TerminationResult::SystemError => {
+                                    println!("Unable to revalidate process");
+                                }
+                                TerminationResult::KillFailed => {
+                                    println!("Our target is already dead!");
+                                }
                             }
                         } else {
                             println!("Process is still safe");
@@ -132,4 +131,44 @@ fn is_port_owned_by_pid(port: u16, pid: u32) -> bool {
     }
 
     return false;
+}
+
+fn safe_terminate(
+    id: u32,
+    port: u16,
+    original_start_time: u64,
+) -> TerminationResult {
+    let pid = Pid::from_u32(id);
+    let fresh_system = match System::new_all() {
+        Ok(s) => s,
+        Err(_e) => {
+            return TerminationResult::SystemError;
+        }
+    };
+    if let Some(fresh_process) = fresh_system.process(pid) {
+        let jit_start_time = fresh_process.start_time();
+        if original_start_time != jit_start_time {
+            return TerminationResult::IdentityChanged;
+        } else if !is_port_owned_by_pid(port, id) {
+            return TerminationResult::PortOwnershipLost;
+        } else {
+            let success = fresh_process.kill();
+            if success {
+                return TerminationResult::Success;
+            }
+            return TerminationResult::KillFailed;
+        }
+    } else {
+        return TerminationResult::ProcessNotFound;
+    }
+                        
+}
+
+fn print_process_details(pid: Pid, process: &Process) -> () {
+    println!("PID: {}", pid);
+    println!("Name: {:?}", process.name());
+    println!("Executable: {:?}", process.exe());
+    let memory_mb = process.memory() as f64 / 1048576.0;
+    println!("Memory: {:.2} MiB", memory_mb);
+    println!("Start time: {}", process.start_time());
 }
