@@ -52,13 +52,31 @@ fn main() {
                         println!("Executable: {:?}", process.exe());
                         let memory_mb = process.memory() as f64 / 1048576.0;
                         println!("Memory: {:.2} MiB", memory_mb);
+                        let original_start_time = process.start_time();
+                        println!("Start time: {}", original_start_time);
                         let terminate = confirm_termination();
                         if terminate {
-                            let success = process.kill();
-                            if success {
-                                println!("Done and dusted! Process was killed!");
+                            let fresh_system = match System::new_all() {
+                                Ok(s) => s,
+                                Err(e) => {
+                                    println!("Unable to revalidate process: {}", e);
+                                    continue;
+                                }
+                            };
+                            if let Some(fresh_process) = fresh_system.process(pid) {
+                                let jit_start_time = fresh_process.start_time();
+                                if original_start_time != jit_start_time {
+                                    println!("Soneone poached our target already. Try again.")
+                                } else {
+                                    let success = fresh_process.kill();
+                                    if success {
+                                        println!("Done and dusted! Process was killed!");
+                                    } else {
+                                        println!("That process is invincible! Termination failed!")
+                                    }
+                                }
                             } else {
-                                println!("That process is invincible! Termination failed!")
+                                println!("Our target is already dead. Mission aborted!");
                             }
                         } else {
                             println!("Process is still safe");
