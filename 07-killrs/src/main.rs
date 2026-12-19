@@ -8,6 +8,8 @@ use netstat2::{
 use sysinfo::{System, Pid, Process};
 use std::io::{self, Write};
 use std::collections::HashSet;
+use std::thread;
+use std::time::Duration;
 
 enum TerminationResult {
     Success,
@@ -52,6 +54,7 @@ fn main() {
 
     let mut seen_pids: HashSet<u32> = HashSet::new();
     let mut found = false;
+    let mut termination_succeeded = false;
     for socket in sockets {
         if let ProtocolSocketInfo::Tcp(tcp) = socket.protocol_socket_info {
             if tcp.state == TcpState::Listen && tcp.local_port == port {
@@ -69,6 +72,7 @@ fn main() {
                         if terminate {
                             match safe_terminate(id, port, original_start_time) {
                                 TerminationResult::Success => {
+                                    termination_succeeded = true;
                                     println!("Done and dusted! Process was killed!");
                                 }
                                 TerminationResult::ProcessNotFound => {
@@ -106,6 +110,20 @@ fn main() {
 
     if !found {
         println!("Our target cannot be found!");
+    } else if termination_succeeded {
+            println!("Verifying port release...");
+
+            match wait_for_port_release(port) {
+                Ok(true) => {
+                    println!("Target confirmed dead, chief! Port {} is free!",port);
+                }
+                Ok(false) => {
+                    println!("Port {} is still occupied! Need your help.", port);
+                }
+                Err(e) => {
+                    println!("Unable to verify port release: {}", e);
+                }
+            }
     }
 }
 
@@ -201,8 +219,55 @@ fn print_process_details(pid: Pid, process: &Process) -> () {
 fn is_protected_process(id: u32) -> ProtectedProcess {
     if id == std::process::id() {
         return ProtectedProcess::ProtectedSelfProcess;
-    } else if id == 0 || id == 1 || id == 4 {
+    } else if id == 0 || id == 1 {
+        return ProtectedProcess::ProtectedSysProcess;
+    }
+    #[cfg(target_os = "windows")]
+    if id == 4 {
         return ProtectedProcess::ProtectedSysProcess;
     }
     return ProtectedProcess::Unprotected;
+}
+
+fn is_port_free(port: u16) -> Result<bool, String> {
+    let sockets = match get_sockets_info(
+        AddressFamilyFlags::IPV4 | AddressFamilyFlags::IPV6,
+        ProtocolFlags::TCP,
+    ) {
+        Ok(s) => s,
+        Err(e) => {
+                return Err(format!("Sum Ting Wong: {}", e));
+        }
+    };
+
+    for socket in sockets {
+        if let ProtocolSocketInfo::Tcp(tcp) = socket.protocol_socket_info {
+            if tcp.state == TcpState::Listen
+                && tcp.local_port == port
+            {
+                return Ok(false);
+            }
+        }
+    }
+
+    return Ok(true);
+}
+
+fn wait_for_port_release(port: u16) -> Result<bool, String> {
+    for attempt in 0..10 {
+        match is_port_free(port) {
+            Ok(true) => {
+                return Ok(true);
+            }
+            Ok(false) => {
+                if attempt < 9 {
+                    thread::sleep(Duration::from_millis(200));
+                }
+            }
+            Err(e) => {
+                return Err(e);
+            }
+        }
+    }
+    return Ok(false);
 }
