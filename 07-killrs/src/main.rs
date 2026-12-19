@@ -66,13 +66,15 @@ fn main() {
                             if let Some(fresh_process) = fresh_system.process(pid) {
                                 let jit_start_time = fresh_process.start_time();
                                 if original_start_time != jit_start_time {
-                                    println!("Soneone poached our target already. Try again.")
+                                    println!("Soneone poached our target already. Try again.");
+                                } else if !is_port_owned_by_pid(port, id) {
+                                    println!("The process no longer owns our target port. Aborting mission!");
                                 } else {
                                     let success = fresh_process.kill();
                                     if success {
                                         println!("Done and dusted! Process was killed!");
                                     } else {
-                                        println!("That process is invincible! Termination failed!")
+                                        println!("That process is invincible! Termination failed!");
                                     }
                                 }
                             } else {
@@ -92,16 +94,42 @@ fn main() {
     if !found {
         println!("Our target cannot be found!");
     }
+}
 
-    fn confirm_termination() -> bool {
-        print!("Terminate this process (Enter to STOP termination)? [y/N]: ");
-        if io::stdout().flush().is_err() {
-            return false;
-        }
-        let mut input = String::new();
-        if io::stdin().read_line(&mut input).is_err() {
-            return false;
-        }
-        return input.trim().eq_ignore_ascii_case("y");
+fn confirm_termination() -> bool {
+    print!("Terminate this process (Enter to STOP termination)? [y/N]: ");
+    if io::stdout().flush().is_err() {
+        return false;
     }
+    let mut input = String::new();
+    if io::stdin().read_line(&mut input).is_err() {
+        return false;
+    }
+    return input.trim().eq_ignore_ascii_case("y");
+}
+
+fn is_port_owned_by_pid(port: u16, pid: u32) -> bool {
+    let sockets = match get_sockets_info(
+        AddressFamilyFlags::IPV4 | AddressFamilyFlags::IPV6,
+        ProtocolFlags::TCP,
+    ) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("Unable to verify port ownership: {}", e);
+            return false;
+        }
+    };
+
+    for socket in sockets {
+        if let ProtocolSocketInfo::Tcp(tcp) = socket.protocol_socket_info {
+            if tcp.state == TcpState::Listen
+                && tcp.local_port == port
+                && socket.associated_pids.contains(&pid)
+            {
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
