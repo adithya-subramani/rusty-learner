@@ -10,6 +10,7 @@ use std::io::{self, Write};
 use std::collections::HashSet;
 use std::thread;
 use std::time::Duration;
+use clap::Parser;
 
 enum TerminationResult {
     Success,
@@ -28,25 +29,40 @@ enum ProtectedProcess {
     ProtectedSelfProcess,
 }
 
+#[derive(Parser, Debug)]
+#[command(
+    name = "killrs",
+    version,
+    about = "Free your ports. Eliminate the usual suspects."
+)]
+struct Cli {
+    /// Ports to free
+    #[arg(required = true, num_args = 1.., value_parser = clap::value_parser!(u16).range(1..))]
+    ports: Vec<u16>,
+
+    /// Skip termination confirmation
+    #[arg(short = 'y', long)]
+    yes: bool,
+
+    /// Preview targets without terminating them
+    #[arg(long)]
+    dry_run: bool,
+}
 fn main() {
-    let system = System::new_all().unwrap();
-    let args: Vec<String> = std::env::args().collect();
-    if args.len() < 2 {
-        println!("Usage: killrs <port>");
-        return;
-    }
-    let port = match args[1].parse::<u16>() {
-        Ok(p) => p,
-        Err(e) => {
-            println!("Yo bro, something went wrong: {}", e);
-            return;
+    let cli = Cli::parse();
+
+    let mut seen_ports: HashSet<u16> = HashSet::new();
+
+    for port in cli.ports {
+        if seen_ports.insert(port) {
+            free_port(port, cli.yes, cli.dry_run);
         }
-    };
-    if port==0 {
-        println!("You can't kill nothing. Try something other than zero!");
-        return;
     }
-    println!("Arg port: {port}");
+}
+fn free_port(port: u16, yes: bool, dry_run: bool) {
+    let system = System::new_all().unwrap();
+    println!("\nInspecting port {}...", port);
+
     let sockets = get_sockets_info(
         AddressFamilyFlags::IPV4 | AddressFamilyFlags::IPV6,
         ProtocolFlags::TCP,
@@ -68,7 +84,7 @@ fn main() {
                     if let Some(process) = system.process(pid) {
                         print_process_details(pid, process);
                         let original_start_time = process.start_time();
-                        let terminate = confirm_termination();
+                        let terminate = !dry_run && (yes || confirm_termination());
                         if terminate {
                             match safe_terminate(id, port, original_start_time) {
                                 TerminationResult::Success => {
@@ -97,6 +113,8 @@ fn main() {
                                     println!("You dare use my own spells against me, Potter?");
                                 }
                             }
+                        } else if dry_run {
+                            println!("[DRY RUN] No termination attempted.");
                         } else {
                             println!("Process is still safe");
                         }
