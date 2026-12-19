@@ -16,6 +16,14 @@ enum TerminationResult {
     PortOwnershipLost,
     SystemError,
     KillFailed,
+    ProtectedSysProcess,
+    ProtectedSelfProcess,
+}
+
+enum ProtectedProcess {
+    Unprotected,
+    ProtectedSysProcess,
+    ProtectedSelfProcess,
 }
 
 fn main() {
@@ -76,7 +84,13 @@ fn main() {
                                     println!("Unable to revalidate process");
                                 }
                                 TerminationResult::KillFailed => {
-                                    println!("Our target is already dead!");
+                                    println!("That process is invincible! Termination failed!");
+                                }
+                                TerminationResult::ProtectedSysProcess => {
+                                    println!("They're protected, but I do what I do so they can have a better life");
+                                }
+                                TerminationResult::ProtectedSelfProcess => {
+                                    println!("You dare use my own spells against me, Potter?");
                                 }
                             }
                         } else {
@@ -138,6 +152,15 @@ fn safe_terminate(
     port: u16,
     original_start_time: u64,
 ) -> TerminationResult {
+    match is_protected_process(id) {
+        ProtectedProcess::Unprotected => {}
+        ProtectedProcess::ProtectedSysProcess => {
+            return TerminationResult::ProtectedSysProcess;
+        }
+        ProtectedProcess::ProtectedSelfProcess => {
+            return TerminationResult::ProtectedSelfProcess;
+        }
+    }
     let pid = Pid::from_u32(id);
     let fresh_system = match System::new_all() {
         Ok(s) => s,
@@ -147,7 +170,9 @@ fn safe_terminate(
     };
     if let Some(fresh_process) = fresh_system.process(pid) {
         let jit_start_time = fresh_process.start_time();
-        if original_start_time != jit_start_time {
+        if original_start_time == 0
+            || jit_start_time == 0
+            || original_start_time != jit_start_time {
             return TerminationResult::IdentityChanged;
         } else if !is_port_owned_by_pid(port, id) {
             return TerminationResult::PortOwnershipLost;
@@ -171,4 +196,13 @@ fn print_process_details(pid: Pid, process: &Process) -> () {
     let memory_mb = process.memory() as f64 / 1048576.0;
     println!("Memory: {:.2} MiB", memory_mb);
     println!("Start time: {}", process.start_time());
+}
+
+fn is_protected_process(id: u32) -> ProtectedProcess {
+    if id == std::process::id() {
+        return ProtectedProcess::ProtectedSelfProcess;
+    } else if id == 0 || id == 1 || id == 4 {
+        return ProtectedProcess::ProtectedSysProcess;
+    }
+    return ProtectedProcess::Unprotected;
 }
