@@ -7,6 +7,7 @@ use netstat2::{
 };
 use sysinfo::{System, Pid};
 use std::io::{self, Write};
+use std::collections::HashSet;
 
 fn main() {
     let system = System::new_all().unwrap();
@@ -22,18 +23,30 @@ fn main() {
             return;
         }
     };
+    if port==0 {
+        println!("You can't kill nothing. Try something other than zero!");
+        return;
+    }
     println!("Arg port: {port}");
     let sockets = get_sockets_info(
         AddressFamilyFlags::IPV4 | AddressFamilyFlags::IPV6,
         ProtocolFlags::TCP,
     ).unwrap();
 
+    let mut seen_pids: HashSet<u32> = HashSet::new();
+    let mut found = false;
     for socket in sockets {
         if let ProtocolSocketInfo::Tcp(tcp) = socket.protocol_socket_info {
             if tcp.state == TcpState::Listen && tcp.local_port == port {
+                found = true;
                 for id in socket.associated_pids {
+                    let unseen_pid = seen_pids.insert(id);
+                    if !unseen_pid {
+                        continue;
+                    }
                     let pid = Pid::from_u32(id);
                     if let Some(process) = system.process(pid) {
+
                         println!("PID: {}", pid);
                         println!("Name: {:?}", process.name());
                         println!("Executable: {:?}", process.exe());
@@ -56,6 +69,10 @@ fn main() {
                 }
             }
         }
+    }
+
+    if !found {
+        println!("Our target cannot be found!");
     }
 
     fn confirm_termination() -> bool {
