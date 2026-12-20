@@ -56,17 +56,29 @@ pub fn safe_terminate(id: u32, port: u16, original_start_time: u64) -> Terminati
 }
 
 pub fn print_process_details(pid: Pid, process: &Process, output: &OutputConfig) {
-    println!("PID: {}", pid);
-    println!("Name: {:?}", process.name());
+    crate::output::message(&format!("PID: {}", pid), &format!("PID: {}", pid));
+    crate::output::message(
+        &format!("Name: {:?}", process.name()),
+        &format!("Name: {:?}", process.name()),
+    );
     if output.show_executable {
-        println!("Executable: {:?}", process.exe());
+        crate::output::message(
+            &format!("Executable: {:?}", process.exe()),
+            &format!("Executable: {:?}", process.exe()),
+        );
     }
     if output.show_memory {
         let memory_mb = process.memory() as f64 / 1048576.0;
-        println!("Memory: {:.2} MiB", memory_mb);
+        crate::output::message(
+            &format!("Memory: {:.2} MiB", memory_mb),
+            &format!("Memory: {:.2} MiB", memory_mb),
+        );
     }
     if output.show_start_time {
-        println!("Start time: {}", process.start_time());
+        crate::output::message(
+            &format!("Start time: {}", process.start_time()),
+            &format!("Start time: {}", process.start_time()),
+        );
     }
 }
 

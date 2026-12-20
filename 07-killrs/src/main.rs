@@ -2,6 +2,7 @@ mod cli;
 mod config;
 mod process;
 mod sockets;
+mod output;
 
 use std::collections::HashSet;
 use std::io::{self, Write};
@@ -34,7 +35,10 @@ fn main() {
             let output_config = match config::load_config() {
                 Ok(c) => c,
                 Err(e) => {
-                    eprintln!("Sum Ting Wong: {}", e);
+                    output::err_message(
+                        &format!("Sum Ting Wong: {}", e),
+                        &format!("Something went wrong: {}", e),
+                    );
                     return;
                 }
             };
@@ -43,7 +47,18 @@ fn main() {
 
         Some(Commands::Config { command }) => {
             if let Err(e) = config::handle_config_command(command) {
-                println!("Sum Ting Wong: {}", e);
+                let humorous_error = if e.contains("Flag not recognized") {
+                    format!("You shall not pass! {}", e)
+                } else if e.contains("That's not a boolean") {
+                    format!("These aren't the booleans you're looking for. {}", e)
+                } else {
+                    format!("Sum Ting Wong: {}", e)
+                };
+                output::err_message(
+                    &humorous_error,
+                    &format!("Something went wrong: {}", e),
+                );
+                return;
             }
         }
 
@@ -60,12 +75,18 @@ fn main() {
 }
 
 fn free_port(port: u16, yes: bool, dry_run: bool) {
-    println!("\nInspecting port {}...", port);
+    output::message(
+        &format!("On the case: inspecting port {}...", port),
+        &format!("Inspecting port {}...", port),
+    );
 
     let system = match System::new_all() {
         Ok(system) => system,
         Err(_) => {
-            println!("Unable to inspect the system.");
+            output::err_message(
+                "The system inspector ghosted us.",
+                "Unable to inspect the system.",
+            );
             return;
         }
     };
@@ -73,13 +94,19 @@ fn free_port(port: u16, yes: bool, dry_run: bool) {
     let pids = match sockets::listening_pids(port) {
         Ok(pids) => pids,
         Err(error) => {
-            println!("Unable to inspect port {}: {}", port, error);
+            output::err_message(
+                &format!("Port {} hid from us: {}", port, error),
+                &format!("Unable to inspect port {}: {}", port, error),
+            );
             return;
         }
     };
 
     if pids.is_empty() {
-        println!("Our target cannot be found!");
+        output::message(
+            "These aren't the processes you're looking for.",
+            "No process is listening on the specified port.",
+        );
         return;
     }
 
@@ -88,7 +115,10 @@ fn free_port(port: u16, yes: bool, dry_run: bool) {
     let output_config = match config::load_config() {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Sum Ting Wong: {}", e);
+            output::err_message(
+                &format!("Sum Ting Wong: {}", e),
+                &format!("Something went wrong: {}", e),
+            );
             return;
         }
     };
@@ -104,22 +134,34 @@ fn free_port(port: u16, yes: bool, dry_run: bool) {
                 termination_succeeded |=
                     report_termination_result(safe_terminate(pid, port, original_start_time));
             } else if dry_run {
-                println!("[DRY RUN] No termination attempted.");
+                output::message("[DRY RUN] No termination attempted.", "[DRY RUN] No termination attempted.");
             } else {
-                println!("Process is still safe");
+                output::message("Process is still safe.", "Process was not terminated.");
             }
         } else {
-            println!("Unable to retrieve process details for PID: {}", pid_ref);
+            output::err_message(
+                &format!("We couldn't find the dossier for PID {}.", pid_ref),
+                &format!("Unable to retrieve process details for PID: {}", pid_ref),
+            );
         }
     }
 
     if termination_succeeded {
-        println!("Verifying port release...");
+        output::message("Verifying port release...", "Verifying port release...");
 
         match wait_for_port_release(port) {
-            Ok(true) => println!("Target confirmed dead, chief! Port {} is free!", port),
-            Ok(false) => println!("Port {} is still occupied! Need your help.", port),
-            Err(error) => println!("Unable to verify port release: {}", error),
+            Ok(true) => output::message(
+                &format!("The port is free, Neo. Port {} is free!", port),
+                &format!("Port {} is free.", port),
+            ),
+            Ok(false) => output::err_message(
+                &format!("Port {} is still occupied! Need your help.", port),
+                &format!("Port {} is still occupied.", port),
+            ),
+            Err(error) => output::err_message(
+                &format!("Couldn't verify port release: {}", error),
+                &format!("Unable to verify port release: {}", error),
+            ),
         }
     }
 }
@@ -127,35 +169,35 @@ fn free_port(port: u16, yes: bool, dry_run: bool) {
 fn report_termination_result(result: TerminationResult) -> bool {
     match result {
         TerminationResult::Success => {
-            println!("Done and dusted! Process was killed!");
+            output::message("Done and dusted! Process was killed!", "Process was terminated successfully.");
             true
         }
         TerminationResult::ProcessNotFound => {
-            println!("Our target is already dead. Mission aborted!");
+            output::err_message("This is an ex-process! It has ceased to be!", "Process was not found.");
             false
         }
         TerminationResult::IdentityChanged => {
-            println!("Someone poached our target already. Try again.");
+            output::err_message("Someone poached our target already. Try again.", "Process identity changed. Try again.");
             false
         }
         TerminationResult::PortOwnershipLost => {
-            println!("The process no longer owns our target port. Aborting mission!");
+            output::err_message("The process no longer owns our target port. Aborting mission!", "The process no longer owns the target port.");
             false
         }
         TerminationResult::SystemError => {
-            println!("Unable to revalidate process");
+            output::err_message("The system wouldn't let us revalidate.", "Unable to revalidate process.");
             false
         }
         TerminationResult::KillFailed => {
-            println!("That process is invincible! Termination failed!");
+            output::err_message("That process is invincible! Termination failed!", "Process termination failed.");
             false
         }
         TerminationResult::ProtectedSysProcess => {
-            println!("They're protected, but I do what I do so they can have a better life");
+            output::err_message("I'm sorry, Dave. I'm afraid I can't terminate that process.", "The system process is protected.");
             false
         }
         TerminationResult::ProtectedSelfProcess => {
-            println!("You dare use my own spells against me, Potter?");
+            output::err_message("You dare use my own spells against me, Potter?", "This killrs process cannot terminate itself.");
             false
         }
     }
@@ -192,12 +234,15 @@ fn wait_for_port_release(port: u16) -> Result<bool, String> {
 }
 
 fn inspect_port(port: u16) {
-    println!("\nInspecting port {}...", port);
+    output::message(
+        &format!("On the case: inspecting port {}...", port),
+        &format!("Inspecting port {}...", port),
+    );
 
     let system = match System::new_all() {
         Ok(system) => system,
         Err(_) => {
-            println!("Unable to inspect the system.");
+            output::err_message("The system inspector ghosted us.", "Unable to inspect the system.");
             return;
         }
     };
@@ -205,20 +250,29 @@ fn inspect_port(port: u16) {
     let pids = match sockets::listening_pids(port) {
         Ok(pids) => pids,
         Err(error) => {
-            println!("Unable to inspect port {}: {}", port, error);
+            output::err_message(
+                &format!("Port {} hid from us: {}", port, error),
+                &format!("Unable to inspect port {}: {}", port, error),
+            );
             return;
         }
     };
 
     if pids.is_empty() {
-        println!("Our target cannot be found!");
+        output::message(
+            "These aren't the processes you're looking for.",
+            "No process is listening on the specified port.",
+        );
         return;
     }
      
     let output_config = match config::load_config() {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Sum Ting Wong: {}", e);
+            output::err_message(
+                &format!("Sum Ting Wong: {}", e),
+                &format!("Something went wrong: {}", e),
+            );
             return;
         }
     };
@@ -228,7 +282,10 @@ fn inspect_port(port: u16) {
         if let Some(process) = system.process(pid_ref) {
             process::print_process_details(pid_ref, process, &output_config.output);
         } else {
-            println!("Unable to retrieve process details for PID: {}", pid_ref);
+            output::err_message(
+                &format!("We couldn't find the dossier for PID {}.", pid_ref),
+                &format!("Unable to retrieve process details for PID: {}", pid_ref),
+            );
         }
     }
 }
@@ -237,19 +294,22 @@ fn list_ports(output: &OutputConfig) {
     let associations: Vec<ListeningProcess> = match sockets::list_listening_processes() {
         Ok(listeners) => listeners,
         Err(error) => {
-            println!("Unable to list listeners: {}", error);
+            output::err_message(
+                &format!("The listener list went rogue: {}", error),
+                &format!("Unable to list listeners: {}", error),
+            );
             return;
         }
     };
     let system = match System::new_all() {
         Ok(system) => system,
         Err(_) => {
-            println!("Unable to inspect the system.");
+            output::err_message("The system inspector ghosted us.", "Unable to inspect the system.");
             return;
         }
     };
     if associations.is_empty() {
-        println!("Nothing to show for!");
+        output::message("Nothing to show for!", "No listening TCP ports found.");
         return;
     }
     print!(
@@ -282,11 +342,20 @@ fn list_ports(output: &OutputConfig) {
             }
             println!();
         } else {
-            println!("Unable to retrieve process details for PID: {}", pid_ref);
+            output::err_message(
+                &format!("We couldn't find the dossier for PID {}.", pid_ref),
+                &format!("Unable to retrieve process details for PID: {}", pid_ref),
+            );
         }
     }
-    println!(
-        "\nFound {} TCP port/process associations.",
-        associations.len()
+    output::message(
+        &format!(
+            "\nFound {} TCP port/process associations. Case closed.",
+            associations.len()
+        ),
+        &format!(
+            "\nFound {} TCP port/process associations.",
+            associations.len()
+        ),
     );
 }

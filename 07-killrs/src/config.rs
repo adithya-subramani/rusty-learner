@@ -81,12 +81,15 @@ pub fn handle_config_command(command: Option<ConfigSubCommands>) -> Result<(), S
             let mut new_config = match load_config() {
                 Ok(c) => c,
                 Err(e) => {
-                    eprintln!("Sum Ting Wong: {}", e);
+                    crate::output::err_message(
+                        &format!("Sum Ting Wong: {}", e),
+                        &format!("Something went wrong: {}", e),
+                    );
                     return Err(e);
                 }
             };
             if edits.len() % 2 == 1 {
-                return Err("That's odd. Everything needs to be even.".to_string());
+                return Err("The number of configuration edits must be even.".to_string());
             }
             let mut valid_edits: Vec<(String, bool)> = Vec::new();
             for edit in edits.chunks_exact(2) {
@@ -94,13 +97,11 @@ pub fn handle_config_command(command: Option<ConfigSubCommands>) -> Result<(), S
                 let val = &edit[1];
                 let is_valid_flag = valid_cmds.iter().any(|s| *s == flag);
                 if !is_valid_flag {
-                    eprintln!();
                     return Err(format!("{} - Flag not recognized", flag).to_string());
                 }
                 let val_bool = match val.to_lowercase().parse::<bool>() {
                     Ok(x) => x,
-                    Err(e) => {
-                        eprintln!("That's not a boolean: {}", e);
+                    Err(_) => {
                         return Err(format!("{} - That's not a boolean", val).to_string());
                     }
                 };
@@ -134,21 +135,25 @@ pub fn handle_config_command(command: Option<ConfigSubCommands>) -> Result<(), S
                 }
             }
             let _ = save_config(&new_config);
-            println!("Your config was edited!");
+            crate::output::message("Your config was edited!", "Configuration updated.");
         }
         Some(ConfigSubCommands::Reset) => {
             let _ = save_config(&Config::default());
-            println!("Config were reset to default");
+            crate::output::message(
+                "Your defaults are in another castle!",
+                "Configuration reset to defaults.",
+            );
         }
         Some(ConfigSubCommands::Path) => {
-            println!("Config path: {}", config_path()?.display());
+            crate::output::message(
+                &format!("Config path: {}", config_path()?.display()),
+                &format!("Config path: {}", config_path()?.display()),
+            );
         }
         None => {
-            println!("Here's your current config");
-            println!(
-                "{}",
-                toml::to_string_pretty(&load_config()?).map_err(|e| e.to_string())?
-            );
+            crate::output::message("Here's your current config", "Current configuration:");
+            let contents = toml::to_string_pretty(&load_config()?).map_err(|e| e.to_string())?;
+            crate::output::message(&contents, &contents);
         }
     }
     return Ok(());

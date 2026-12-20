@@ -39,7 +39,10 @@ pub fn is_port_owned_by_pid(port: u16, pid: u32) -> bool {
     let sockets = match tcp_sockets() {
         Ok(sockets) => sockets,
         Err(error) => {
-            eprintln!("Unable to verify port ownership: {}", error);
+            crate::output::err_message(
+                &format!("Port ownership verification went rogue: {}", error),
+                &format!("Unable to verify port ownership: {}", error),
+            );
             return false;
         }
     };
@@ -56,7 +59,7 @@ pub fn is_port_owned_by_pid(port: u16, pid: u32) -> bool {
 }
 
 pub fn is_port_free(port: u16) -> Result<bool, String> {
-    for socket in tcp_sockets().map_err(|error| format!("Sum Ting Wong: {}", error))? {
+    for socket in tcp_sockets().map_err(|error| format!("Unable to inspect ports: {}", error))? {
         if let ProtocolSocketInfo::Tcp(tcp) = socket.protocol_socket_info {
             if tcp.state == TcpState::Listen && tcp.local_port == port {
                 return Ok(false);
