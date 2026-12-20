@@ -29,6 +29,14 @@ fn main() {
 
         Some(Commands::List) => {
             println!("Listing all TCP listeners...");
+            match sockets::list_listening_processes() {
+                Ok(listeners) => {
+                    println!("{:#?}", listeners);
+                }
+                Err(error) => {
+                    println!("Unable to list listeners: {}", error);
+                }
+            }
         }
 
         None => {

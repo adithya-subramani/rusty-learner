@@ -2,6 +2,12 @@ use std::collections::HashSet;
 
 use netstat2::{AddressFamilyFlags, ProtocolFlags, ProtocolSocketInfo, TcpState, get_sockets_info};
 
+#[derive(Debug)]
+pub struct ListeningProcess {
+    pub port: u16,
+    pub pid: u32,
+}
+
 fn tcp_sockets() -> Result<Vec<netstat2::SocketInfo>, String> {
     get_sockets_info(
         AddressFamilyFlags::IPV4 | AddressFamilyFlags::IPV6,
@@ -59,4 +65,25 @@ pub fn is_port_free(port: u16) -> Result<bool, String> {
     }
 
     Ok(true)
+}
+
+pub fn list_listening_processes() -> Result<Vec<ListeningProcess>, String> {
+    let mut seen_procs:HashSet<(u16, u32)> = HashSet::new();
+    let mut procs: Vec<ListeningProcess> = Vec::new();
+
+    for socket in tcp_sockets()? {
+        if let ProtocolSocketInfo::Tcp(tcp) = socket.protocol_socket_info {
+            if tcp.state == TcpState::Listen {
+                for pid in socket.associated_pids {
+                    if seen_procs.insert((tcp.local_port, pid)) {
+                        procs.push(ListeningProcess{port: tcp.local_port, pid: pid});
+                    }
+                }
+            }
+        }
+    }
+    procs.sort_by_key(|proc| {
+        (proc.port, proc.pid)
+    });
+    Ok(procs)
 }
