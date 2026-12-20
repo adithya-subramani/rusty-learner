@@ -21,7 +21,12 @@ enum ProtectedProcess {
     ProtectedSelfProcess,
 }
 
-pub fn safe_terminate(id: u32, port: u16, original_start_time: u64) -> TerminationResult {
+pub fn safe_terminate(
+    id: u32,
+    port: u16,
+    original_start_time: u64,
+    output: &OutputConfig,
+) -> TerminationResult {
     match is_protected_process(id) {
         ProtectedProcess::Unprotected => {}
         ProtectedProcess::ProtectedSysProcess => {
@@ -43,7 +48,7 @@ pub fn safe_terminate(id: u32, port: u16, original_start_time: u64) -> Terminati
         if original_start_time == 0 || jit_start_time == 0 || original_start_time != jit_start_time
         {
             TerminationResult::IdentityChanged
-        } else if !sockets::is_port_owned_by_pid(port, id) {
+        } else if !sockets::is_port_owned_by_pid(port, id, output) {
             TerminationResult::PortOwnershipLost
         } else if fresh_process.kill() {
             TerminationResult::Success
@@ -56,13 +61,22 @@ pub fn safe_terminate(id: u32, port: u16, original_start_time: u64) -> Terminati
 }
 
 pub fn print_process_details(pid: Pid, process: &Process, output: &OutputConfig) {
-    crate::output::message(&format!("PID: {}", pid), &format!("PID: {}", pid));
     crate::output::message(
+        output,
+        crate::output::MessageLevel::Neutral,
+        &format!("PID: {}", pid),
+        &format!("PID: {}", pid),
+    );
+    crate::output::message(
+        output,
+        crate::output::MessageLevel::Neutral,
         &format!("Name: {:?}", process.name()),
         &format!("Name: {:?}", process.name()),
     );
     if output.show_executable {
         crate::output::message(
+            output,
+            crate::output::MessageLevel::Neutral,
             &format!("Executable: {:?}", process.exe()),
             &format!("Executable: {:?}", process.exe()),
         );
@@ -70,12 +84,16 @@ pub fn print_process_details(pid: Pid, process: &Process, output: &OutputConfig)
     if output.show_memory {
         let memory_mb = process.memory() as f64 / 1048576.0;
         crate::output::message(
+            output,
+            crate::output::MessageLevel::Neutral,
             &format!("Memory: {:.2} MiB", memory_mb),
             &format!("Memory: {:.2} MiB", memory_mb),
         );
     }
     if output.show_start_time {
         crate::output::message(
+            output,
+            crate::output::MessageLevel::Neutral,
             &format!("Start time: {}", process.start_time()),
             &format!("Start time: {}", process.start_time()),
         );

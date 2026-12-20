@@ -35,11 +35,16 @@ pub fn listening_pids(port: u16) -> Result<Vec<u32>, String> {
     Ok(pids)
 }
 
-pub fn is_port_owned_by_pid(port: u16, pid: u32) -> bool {
+pub fn is_port_owned_by_pid(
+    port: u16,
+    pid: u32,
+    preferences: &crate::config::OutputConfig,
+) -> bool {
     let sockets = match tcp_sockets() {
         Ok(sockets) => sockets,
         Err(error) => {
             crate::output::err_message(
+                preferences,
                 &format!("Port ownership verification went rogue: {}", error),
                 &format!("Unable to verify port ownership: {}", error),
             );
@@ -58,7 +63,7 @@ pub fn is_port_owned_by_pid(port: u16, pid: u32) -> bool {
     })
 }
 
-pub fn is_port_free(port: u16) -> Result<bool, String> {
+pub fn is_port_free(port: u16, _preferences: &crate::config::OutputConfig) -> Result<bool, String> {
     for socket in tcp_sockets().map_err(|error| format!("Unable to inspect ports: {}", error))? {
         if let ProtocolSocketInfo::Tcp(tcp) = socket.protocol_socket_info {
             if tcp.state == TcpState::Listen && tcp.local_port == port {

@@ -36,6 +36,7 @@ fn main() {
                 Ok(c) => c,
                 Err(e) => {
                     output::err_message(
+                        &OutputConfig::default(),
                         &format!("Sum Ting Wong: {}", e),
                         &format!("Something went wrong: {}", e),
                     );
@@ -55,6 +56,7 @@ fn main() {
                     format!("Sum Ting Wong: {}", e)
                 };
                 output::err_message(
+                    &config::load_config().map(|c| c.output).unwrap_or_default(),
                     &humorous_error,
                     &format!("Something went wrong: {}", e),
                 );
@@ -75,7 +77,21 @@ fn main() {
 }
 
 fn free_port(port: u16, yes: bool, dry_run: bool) {
+    let output_config = match config::load_config() {
+        Ok(c) => c,
+        Err(e) => {
+            output::err_message(
+                &OutputConfig::default(),
+                &format!("Sum Ting Wong: {}", e),
+                &format!("Something went wrong: {}", e),
+            );
+            return;
+        }
+    };
+    let preferences = &output_config.output;
     output::message(
+        preferences,
+        output::MessageLevel::Info,
         &format!("On the case: inspecting port {}...", port),
         &format!("Inspecting port {}...", port),
     );
@@ -83,7 +99,7 @@ fn free_port(port: u16, yes: bool, dry_run: bool) {
     let system = match System::new_all() {
         Ok(system) => system,
         Err(_) => {
-            output::err_message(
+            output::err_message(preferences,
                 "The system inspector ghosted us.",
                 "Unable to inspect the system.",
             );
@@ -94,7 +110,7 @@ fn free_port(port: u16, yes: bool, dry_run: bool) {
     let pids = match sockets::listening_pids(port) {
         Ok(pids) => pids,
         Err(error) => {
-            output::err_message(
+            output::err_message(preferences,
                 &format!("Port {} hid from us: {}", port, error),
                 &format!("Unable to inspect port {}: {}", port, error),
             );
@@ -104,6 +120,8 @@ fn free_port(port: u16, yes: bool, dry_run: bool) {
 
     if pids.is_empty() {
         output::message(
+            preferences,
+            output::MessageLevel::Info,
             "These aren't the processes you're looking for.",
             "No process is listening on the specified port.",
         );
@@ -112,34 +130,26 @@ fn free_port(port: u16, yes: bool, dry_run: bool) {
 
     let mut termination_succeeded = false;
 
-    let output_config = match config::load_config() {
-        Ok(c) => c,
-        Err(e) => {
-            output::err_message(
-                &format!("Sum Ting Wong: {}", e),
-                &format!("Something went wrong: {}", e),
-            );
-            return;
-        }
-    };
-
     for pid in pids {
         let pid_ref = Pid::from_u32(pid);
         if let Some(process) = system.process(pid_ref) {
             process::print_process_details(pid_ref, process, &output_config.output);
             let original_start_time = process.start_time();
-            let terminate = !dry_run && (yes || confirm_termination());
+            let terminate = !dry_run && (yes || confirm_termination(preferences));
 
             if terminate {
                 termination_succeeded |=
-                    report_termination_result(safe_terminate(pid, port, original_start_time));
+                    report_termination_result(
+                        safe_terminate(pid, port, original_start_time, preferences),
+                        preferences,
+                    );
             } else if dry_run {
-                output::message("[DRY RUN] No termination attempted.", "[DRY RUN] No termination attempted.");
+                output::message(preferences, output::MessageLevel::Warning, "[DRY RUN] No termination attempted.", "[DRY RUN] No termination attempted.");
             } else {
-                output::message("Process is still safe.", "Process was not terminated.");
+                output::message(preferences, output::MessageLevel::Neutral, "Process is still safe.", "Process was not terminated.");
             }
         } else {
-            output::err_message(
+            output::err_message(preferences,
                 &format!("We couldn't find the dossier for PID {}.", pid_ref),
                 &format!("Unable to retrieve process details for PID: {}", pid_ref),
             );
@@ -147,18 +157,20 @@ fn free_port(port: u16, yes: bool, dry_run: bool) {
     }
 
     if termination_succeeded {
-        output::message("Verifying port release...", "Verifying port release...");
+        output::message(preferences, output::MessageLevel::Info, "Verifying port release...", "Verifying port release...");
 
-        match wait_for_port_release(port) {
+        match wait_for_port_release(port, preferences) {
             Ok(true) => output::message(
+                preferences,
+                output::MessageLevel::Success,
                 &format!("The port is free, Neo. Port {} is free!", port),
                 &format!("Port {} is free.", port),
             ),
-            Ok(false) => output::err_message(
+            Ok(false) => output::err_message(preferences,
                 &format!("Port {} is still occupied! Need your help.", port),
                 &format!("Port {} is still occupied.", port),
             ),
-            Err(error) => output::err_message(
+            Err(error) => output::err_message(preferences,
                 &format!("Couldn't verify port release: {}", error),
                 &format!("Unable to verify port release: {}", error),
             ),
@@ -166,45 +178,48 @@ fn free_port(port: u16, yes: bool, dry_run: bool) {
     }
 }
 
-fn report_termination_result(result: TerminationResult) -> bool {
+fn report_termination_result(result: TerminationResult, preferences: &OutputConfig) -> bool {
     match result {
         TerminationResult::Success => {
-            output::message("Done and dusted! Process was killed!", "Process was terminated successfully.");
+            output::message(preferences, output::MessageLevel::Success, "Done and dusted! Process was killed!", "Process was terminated successfully.");
             true
         }
         TerminationResult::ProcessNotFound => {
-            output::err_message("This is an ex-process! It has ceased to be!", "Process was not found.");
+            output::err_message(preferences, "This is an ex-process! It has ceased to be!", "Process was not found.");
             false
         }
         TerminationResult::IdentityChanged => {
-            output::err_message("Someone poached our target already. Try again.", "Process identity changed. Try again.");
+            output::err_message(preferences, "Someone poached our target already. Try again.", "Process identity changed. Try again.");
             false
         }
         TerminationResult::PortOwnershipLost => {
-            output::err_message("The process no longer owns our target port. Aborting mission!", "The process no longer owns the target port.");
+            output::err_message(preferences, "The process no longer owns our target port. Aborting mission!", "The process no longer owns the target port.");
             false
         }
         TerminationResult::SystemError => {
-            output::err_message("The system wouldn't let us revalidate.", "Unable to revalidate process.");
+            output::err_message(preferences, "The system wouldn't let us revalidate.", "Unable to revalidate process.");
             false
         }
         TerminationResult::KillFailed => {
-            output::err_message("That process is invincible! Termination failed!", "Process termination failed.");
+            output::err_message(preferences, "That process is invincible! Termination failed!", "Process termination failed.");
             false
         }
         TerminationResult::ProtectedSysProcess => {
-            output::err_message("I'm sorry, Dave. I'm afraid I can't terminate that process.", "The system process is protected.");
+            output::err_message(preferences, "I'm sorry, Dave. I'm afraid I can't terminate that process.", "The system process is protected.");
             false
         }
         TerminationResult::ProtectedSelfProcess => {
-            output::err_message("You dare use my own spells against me, Potter?", "This killrs process cannot terminate itself.");
+            output::err_message(preferences, "You dare use my own spells against me, Potter?", "This killrs process cannot terminate itself.");
             false
         }
     }
 }
 
-fn confirm_termination() -> bool {
-    print!("Terminate this process (Enter to STOP termination)? [y/N]: ");
+fn confirm_termination(preferences: &OutputConfig) -> bool {
+    output::print_prompt(
+        preferences,
+        "Terminate this process (Enter to STOP termination)? [y/N]: ",
+    );
     if io::stdout().flush().is_err() {
         return false;
     }
@@ -217,9 +232,9 @@ fn confirm_termination() -> bool {
     input.trim().eq_ignore_ascii_case("y")
 }
 
-fn wait_for_port_release(port: u16) -> Result<bool, String> {
+fn wait_for_port_release(port: u16, preferences: &OutputConfig) -> Result<bool, String> {
     for attempt in 0..10 {
-        match sockets::is_port_free(port) {
+        match sockets::is_port_free(port, preferences) {
             Ok(true) => return Ok(true),
             Ok(false) => {
                 if attempt < 9 {
@@ -234,7 +249,21 @@ fn wait_for_port_release(port: u16) -> Result<bool, String> {
 }
 
 fn inspect_port(port: u16) {
+    let output_config = match config::load_config() {
+        Ok(c) => c,
+        Err(e) => {
+            output::err_message(
+                &OutputConfig::default(),
+                &format!("Sum Ting Wong: {}", e),
+                &format!("Something went wrong: {}", e),
+            );
+            return;
+        }
+    };
+    let preferences = &output_config.output;
     output::message(
+        preferences,
+        output::MessageLevel::Info,
         &format!("On the case: inspecting port {}...", port),
         &format!("Inspecting port {}...", port),
     );
@@ -242,7 +271,7 @@ fn inspect_port(port: u16) {
     let system = match System::new_all() {
         Ok(system) => system,
         Err(_) => {
-            output::err_message("The system inspector ghosted us.", "Unable to inspect the system.");
+            output::err_message(preferences, "The system inspector ghosted us.", "Unable to inspect the system.");
             return;
         }
     };
@@ -250,7 +279,7 @@ fn inspect_port(port: u16) {
     let pids = match sockets::listening_pids(port) {
         Ok(pids) => pids,
         Err(error) => {
-            output::err_message(
+            output::err_message(preferences,
                 &format!("Port {} hid from us: {}", port, error),
                 &format!("Unable to inspect port {}: {}", port, error),
             );
@@ -260,29 +289,20 @@ fn inspect_port(port: u16) {
 
     if pids.is_empty() {
         output::message(
+            preferences,
+            output::MessageLevel::Info,
             "These aren't the processes you're looking for.",
             "No process is listening on the specified port.",
         );
         return;
     }
-     
-    let output_config = match config::load_config() {
-        Ok(c) => c,
-        Err(e) => {
-            output::err_message(
-                &format!("Sum Ting Wong: {}", e),
-                &format!("Something went wrong: {}", e),
-            );
-            return;
-        }
-    };
 
     for pid in pids {
         let pid_ref = Pid::from_u32(pid);
         if let Some(process) = system.process(pid_ref) {
             process::print_process_details(pid_ref, process, &output_config.output);
         } else {
-            output::err_message(
+            output::err_message(preferences,
                 &format!("We couldn't find the dossier for PID {}.", pid_ref),
                 &format!("Unable to retrieve process details for PID: {}", pid_ref),
             );
@@ -294,7 +314,7 @@ fn list_ports(output: &OutputConfig) {
     let associations: Vec<ListeningProcess> = match sockets::list_listening_processes() {
         Ok(listeners) => listeners,
         Err(error) => {
-            output::err_message(
+            crate::output::err_message(output,
                 &format!("The listener list went rogue: {}", error),
                 &format!("Unable to list listeners: {}", error),
             );
@@ -304,12 +324,12 @@ fn list_ports(output: &OutputConfig) {
     let system = match System::new_all() {
         Ok(system) => system,
         Err(_) => {
-            output::err_message("The system inspector ghosted us.", "Unable to inspect the system.");
+            crate::output::err_message(output, "The system inspector ghosted us.", "Unable to inspect the system.");
             return;
         }
     };
     if associations.is_empty() {
-        output::message("Nothing to show for!", "No listening TCP ports found.");
+        crate::output::message(output, crate::output::MessageLevel::Info, "Nothing to show for!", "No listening TCP ports found.");
         return;
     }
     print!(
@@ -342,13 +362,15 @@ fn list_ports(output: &OutputConfig) {
             }
             println!();
         } else {
-            output::err_message(
+            crate::output::err_message(output,
                 &format!("We couldn't find the dossier for PID {}.", pid_ref),
                 &format!("Unable to retrieve process details for PID: {}", pid_ref),
             );
         }
     }
-    output::message(
+    crate::output::message(
+        output,
+        crate::output::MessageLevel::Info,
         &format!(
             "\nFound {} TCP port/process associations. Case closed.",
             associations.len()

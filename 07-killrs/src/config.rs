@@ -82,6 +82,7 @@ pub fn handle_config_command(command: Option<ConfigSubCommands>) -> Result<(), S
                 Ok(c) => c,
                 Err(e) => {
                     crate::output::err_message(
+                        &OutputConfig::default(),
                         &format!("Sum Ting Wong: {}", e),
                         &format!("Something went wrong: {}", e),
                     );
@@ -135,25 +136,47 @@ pub fn handle_config_command(command: Option<ConfigSubCommands>) -> Result<(), S
                 }
             }
             let _ = save_config(&new_config);
-            crate::output::message("Your config was edited!", "Configuration updated.");
+            crate::output::message(
+                &new_config.output,
+                crate::output::MessageLevel::Success,
+                "Your config was edited!",
+                "Configuration updated.",
+            );
         }
         Some(ConfigSubCommands::Reset) => {
-            let _ = save_config(&Config::default());
+            let config = Config::default();
+            let _ = save_config(&config);
             crate::output::message(
+                &config.output,
+                crate::output::MessageLevel::Success,
                 "Your defaults are in another castle!",
                 "Configuration reset to defaults.",
             );
         }
         Some(ConfigSubCommands::Path) => {
+            let preferences = load_config().map(|c| c.output).unwrap_or_default();
             crate::output::message(
+                &preferences,
+                crate::output::MessageLevel::Neutral,
                 &format!("Config path: {}", config_path()?.display()),
                 &format!("Config path: {}", config_path()?.display()),
             );
         }
         None => {
-            crate::output::message("Here's your current config", "Current configuration:");
-            let contents = toml::to_string_pretty(&load_config()?).map_err(|e| e.to_string())?;
-            crate::output::message(&contents, &contents);
+            let config = load_config()?;
+            crate::output::message(
+                &config.output,
+                crate::output::MessageLevel::Info,
+                "Here's your current config",
+                "Current configuration:",
+            );
+            let contents = toml::to_string_pretty(&config).map_err(|e| e.to_string())?;
+            crate::output::message(
+                &config.output,
+                crate::output::MessageLevel::Neutral,
+                &contents,
+                &contents,
+            );
         }
     }
     return Ok(());
