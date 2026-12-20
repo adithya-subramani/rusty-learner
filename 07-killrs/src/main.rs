@@ -14,6 +14,7 @@ use sysinfo::{Pid, System};
 use crate::sockets::ListeningProcess;
 use cli::{Cli, Commands};
 use process::{TerminationResult, safe_terminate};
+use crate::config::OutputConfig;
 
 fn main() {
     let cli = Cli::parse();
@@ -30,18 +31,20 @@ fn main() {
         }
 
         Some(Commands::List) => {
-            list_ports();
+            let output_config = match config::load_config() {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("Sum Ting Wong: {}", e);
+                    return;
+                }
+            };
+            list_ports(&output_config.output);
         }
 
         Some(Commands::Config { command }) => {
-            // println!("Work in Progress");
-            // let _ = config::handle_config_command(command);
             if let Err(e) = config::handle_config_command(command) {
                 println!("Sum Ting Wong: {}", e);
             }
-            // println!("Config path: {:?}", config::config_path());
-            // let config = config::load_config();
-            // println!("Config: {:?}",config);
         }
 
         None => {
@@ -82,10 +85,18 @@ fn free_port(port: u16, yes: bool, dry_run: bool) {
 
     let mut termination_succeeded = false;
 
+    let output_config = match config::load_config() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Sum Ting Wong: {}", e);
+            return;
+        }
+    };
+
     for pid in pids {
         let pid_ref = Pid::from_u32(pid);
         if let Some(process) = system.process(pid_ref) {
-            process::print_process_details(pid_ref, process);
+            process::print_process_details(pid_ref, process, &output_config.output);
             let original_start_time = process.start_time();
             let terminate = !dry_run && (yes || confirm_termination());
 
@@ -203,18 +214,26 @@ fn inspect_port(port: u16) {
         println!("Our target cannot be found!");
         return;
     }
+     
+    let output_config = match config::load_config() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Sum Ting Wong: {}", e);
+            return;
+        }
+    };
 
     for pid in pids {
         let pid_ref = Pid::from_u32(pid);
         if let Some(process) = system.process(pid_ref) {
-            process::print_process_details(pid_ref, process);
+            process::print_process_details(pid_ref, process, &output_config.output);
         } else {
             println!("Unable to retrieve process details for PID: {}", pid_ref);
         }
     }
 }
 
-fn list_ports() {
+fn list_ports(output: &OutputConfig) {
     let associations: Vec<ListeningProcess> = match sockets::list_listening_processes() {
         Ok(listeners) => listeners,
         Err(error) => {
@@ -233,10 +252,14 @@ fn list_ports() {
         println!("Nothing to show for!");
         return;
     }
-    println!(
-        "{:<8} {:<10} {:<40} {:>12}",
-        "PORT", "PID", "PROCESS", "MEMORY"
+    print!(
+        "{:<8} {:<10} {:<40}",
+        "PORT", "PID", "PROCESS"
     );
+    if output.show_memory {
+        print!(" {:>12}","MEMORY");
+    }
+    println!();
     for proc in &associations {
         let pid_ref = Pid::from_u32(proc.pid);
         if let Some(process) = system.process(pid_ref) {
@@ -250,10 +273,14 @@ fn list_ports() {
             } else {
                 String::from("<Unknown>")
             };
-            println!(
-                "{:<8} {:<10} {:<40} {:>12}",
-                proc.port, proc.pid, name, memory
+            print!(
+                "{:<8} {:<10} {:<40}",
+                proc.port, proc.pid, name
             );
+            if output.show_memory {
+                print!(" {:>12}",memory);
+            }
+            println!();
         } else {
             println!("Unable to retrieve process details for PID: {}", pid_ref);
         }
