@@ -10,9 +10,9 @@ use std::time::Duration;
 use clap::Parser;
 use sysinfo::{Pid, System};
 
+use crate::sockets::ListeningProcess;
 use cli::{Cli, Commands};
 use process::{TerminationResult, safe_terminate};
-use crate::sockets::ListeningProcess;
 
 fn main() {
     let cli = Cli::parse();
@@ -169,7 +169,7 @@ fn wait_for_port_release(port: u16) -> Result<bool, String> {
 }
 
 fn inspect_port(port: u16) {
-        println!("\nInspecting port {}...", port);
+    println!("\nInspecting port {}...", port);
 
     let system = match System::new_all() {
         Ok(system) => system,
@@ -204,9 +204,7 @@ fn inspect_port(port: u16) {
 
 fn list_ports() {
     let associations: Vec<ListeningProcess> = match sockets::list_listening_processes() {
-        Ok(listeners) => {
-            listeners
-        }
+        Ok(listeners) => listeners,
         Err(error) => {
             println!("Unable to list listeners: {}", error);
             return;
@@ -223,8 +221,10 @@ fn list_ports() {
         println!("Nothing to show for!");
         return;
     }
-    println!("{:<8} {:<10} {:<40} {:>12}",
-    "PORT", "PID", "PROCESS", "MEMORY");
+    println!(
+        "{:<8} {:<10} {:<40} {:>12}",
+        "PORT", "PID", "PROCESS", "MEMORY"
+    );
     for proc in &associations {
         let pid_ref = Pid::from_u32(proc.pid);
         if let Some(process) = system.process(pid_ref) {
@@ -233,23 +233,21 @@ fn list_ports() {
             } else {
                 format!("{:.2} MiB", process.memory() as f64 / 1048576.0)
             };
-            let name = if process.name().to_string_lossy().len()>0 {
+            let name = if process.name().to_string_lossy().len() > 0 {
                 process.name().to_string_lossy().to_string()
             } else {
                 String::from("<Unknown>")
             };
-            println!("{:<8} {:<10} {:<40} {:>12}",
-                proc.port,
-                proc.pid,
-                name,
-                memory
+            println!(
+                "{:<8} {:<10} {:<40} {:>12}",
+                proc.port, proc.pid, name, memory
             );
         } else {
             println!("Unable to retrieve process details for PID: {}", pid_ref);
         }
     }
     println!(
-    "\nFound {} TCP port/process associations.",
-    associations.len()
-);
+        "\nFound {} TCP port/process associations.",
+        associations.len()
+    );
 }

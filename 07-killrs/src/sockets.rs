@@ -68,7 +68,7 @@ pub fn is_port_free(port: u16) -> Result<bool, String> {
 }
 
 pub fn list_listening_processes() -> Result<Vec<ListeningProcess>, String> {
-    let mut seen_procs:HashSet<(u16, u32)> = HashSet::new();
+    let mut seen_procs: HashSet<(u16, u32)> = HashSet::new();
     let mut procs: Vec<ListeningProcess> = Vec::new();
 
     for socket in tcp_sockets()? {
@@ -76,14 +76,15 @@ pub fn list_listening_processes() -> Result<Vec<ListeningProcess>, String> {
             if tcp.state == TcpState::Listen {
                 for pid in socket.associated_pids {
                     if seen_procs.insert((tcp.local_port, pid)) {
-                        procs.push(ListeningProcess{port: tcp.local_port, pid: pid});
+                        procs.push(ListeningProcess {
+                            port: tcp.local_port,
+                            pid: pid,
+                        });
                     }
                 }
             }
         }
     }
-    procs.sort_by_key(|proc| {
-        (proc.port, proc.pid)
-    });
+    procs.sort_by_key(|proc| (proc.port, proc.pid));
     Ok(procs)
 }
