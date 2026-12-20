@@ -12,6 +12,7 @@ use sysinfo::{Pid, System};
 
 use cli::{Cli, Commands};
 use process::{TerminationResult, safe_terminate};
+use crate::sockets::ListeningProcess;
 
 fn main() {
     let cli = Cli::parse();
@@ -28,15 +29,7 @@ fn main() {
         }
 
         Some(Commands::List) => {
-            println!("Listing all TCP listeners...");
-            match sockets::list_listening_processes() {
-                Ok(listeners) => {
-                    println!("{:#?}", listeners);
-                }
-                Err(error) => {
-                    println!("Unable to list listeners: {}", error);
-                }
-            }
+            list_ports();
         }
 
         None => {
@@ -207,4 +200,56 @@ fn inspect_port(port: u16) {
             println!("Unable to retrieve process details for PID: {}", pid_ref);
         }
     }
+}
+
+fn list_ports() {
+    let associations: Vec<ListeningProcess> = match sockets::list_listening_processes() {
+        Ok(listeners) => {
+            listeners
+        }
+        Err(error) => {
+            println!("Unable to list listeners: {}", error);
+            return;
+        }
+    };
+    let system = match System::new_all() {
+        Ok(system) => system,
+        Err(_) => {
+            println!("Unable to inspect the system.");
+            return;
+        }
+    };
+    if associations.is_empty() {
+        println!("Nothing to show for!");
+        return;
+    }
+    println!("{:<8} {:<10} {:<40} {:>12}",
+    "PORT", "PID", "PROCESS", "MEMORY");
+    for proc in &associations {
+        let pid_ref = Pid::from_u32(proc.pid);
+        if let Some(process) = system.process(pid_ref) {
+            let memory = if process.memory() == 0 {
+                String::from("<N/A>")
+            } else {
+                format!("{:.2} MiB", process.memory() as f64 / 1048576.0)
+            };
+            let name = if process.name().to_string_lossy().len()>0 {
+                process.name().to_string_lossy().to_string()
+            } else {
+                String::from("<Unknown>")
+            };
+            println!("{:<8} {:<10} {:<40} {:>12}",
+                proc.port,
+                proc.pid,
+                name,
+                memory
+            );
+        } else {
+            println!("Unable to retrieve process details for PID: {}", pid_ref);
+        }
+    }
+    println!(
+    "\nFound {} TCP port/process associations.",
+    associations.len()
+);
 }
