@@ -1,4 +1,5 @@
 mod cli;
+mod config;
 mod process;
 mod sockets;
 
@@ -30,6 +31,17 @@ fn main() {
 
         Some(Commands::List) => {
             list_ports();
+        }
+
+        Some(Commands::Config { command }) => {
+            // println!("Work in Progress");
+            // let _ = config::handle_config_command(command);
+            if let Err(e) = config::handle_config_command(command) {
+                println!("Sum Ting Wong: {}", e);
+            }
+            // println!("Config path: {:?}", config::config_path());
+            // let config = config::load_config();
+            // println!("Config: {:?}",config);
         }
 
         None => {

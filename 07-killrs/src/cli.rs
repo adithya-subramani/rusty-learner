@@ -36,11 +36,30 @@ pub enum Commands {
         #[arg(
             required = true,
             num_args = 1..,
-            value_parser = clap::value_parser!(u16).range(1..)
+            value_parser = clap::value_parser!(u16)
         )]
         ports: Vec<u16>,
     },
 
     /// List all TCP listening ports
     List,
+
+    Config {
+        #[command(subcommand)]
+        command: Option<ConfigSubCommands>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ConfigSubCommands {
+    Set {
+        #[arg(
+            required = true,
+            num_args = 2..,
+            value_parser = clap::value_parser!(String)
+        )]
+        edits: Vec<String>,
+    },
+    Reset,
+    Path,
 }
