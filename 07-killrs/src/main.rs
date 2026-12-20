@@ -10,17 +10,35 @@ use std::time::Duration;
 use clap::Parser;
 use sysinfo::{Pid, System};
 
-use cli::Cli;
+use cli::{Cli, Commands};
 use process::{TerminationResult, safe_terminate};
 
 fn main() {
     let cli = Cli::parse();
 
-    let mut seen_ports: HashSet<u16> = HashSet::new();
+    match cli.command {
+        Some(Commands::Inspect { ports }) => {
+            let mut seen_ports: HashSet<u16> = HashSet::new();
 
-    for port in cli.ports {
-        if seen_ports.insert(port) {
-            free_port(port, cli.yes, cli.dry_run);
+            for port in ports {
+                if seen_ports.insert(port) {
+                    inspect_port(port);
+                }
+            }
+        }
+
+        Some(Commands::List) => {
+            println!("Listing all TCP listeners...");
+        }
+
+        None => {
+            let mut seen_ports: HashSet<u16> = HashSet::new();
+
+            for port in cli.ports {
+                if seen_ports.insert(port) {
+                    free_port(port, cli.yes, cli.dry_run);
+                }
+            }
         }
     }
 }
@@ -133,13 +151,9 @@ fn confirm_termination() -> bool {
     input.trim().eq_ignore_ascii_case("y")
 }
 
-fn is_port_free(port: u16) -> Result<bool, String> {
-    sockets::is_port_free(port)
-}
-
 fn wait_for_port_release(port: u16) -> Result<bool, String> {
     for attempt in 0..10 {
-        match is_port_free(port) {
+        match sockets::is_port_free(port) {
             Ok(true) => return Ok(true),
             Ok(false) => {
                 if attempt < 9 {
@@ -151,4 +165,38 @@ fn wait_for_port_release(port: u16) -> Result<bool, String> {
     }
 
     Ok(false)
+}
+
+fn inspect_port(port: u16) {
+        println!("\nInspecting port {}...", port);
+
+    let system = match System::new_all() {
+        Ok(system) => system,
+        Err(_) => {
+            println!("Unable to inspect the system.");
+            return;
+        }
+    };
+
+    let pids = match sockets::listening_pids(port) {
+        Ok(pids) => pids,
+        Err(error) => {
+            println!("Unable to inspect port {}: {}", port, error);
+            return;
+        }
+    };
+
+    if pids.is_empty() {
+        println!("Our target cannot be found!");
+        return;
+    }
+
+    for pid in pids {
+        let pid_ref = Pid::from_u32(pid);
+        if let Some(process) = system.process(pid_ref) {
+            process::print_process_details(pid_ref, process);
+        } else {
+            println!("Unable to retrieve process details for PID: {}", pid_ref);
+        }
+    }
 }

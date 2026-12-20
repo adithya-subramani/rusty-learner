@@ -109,4 +109,13 @@ mod tests {
             ProtectedProcess::Unprotected
         ));
     }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn protects_windows_system_process() {
+        assert!(matches!(
+            is_protected_process(4),
+            ProtectedProcess::ProtectedSysProcess
+        ));
+    }
 }
