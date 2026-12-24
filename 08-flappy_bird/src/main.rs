@@ -7,9 +7,41 @@ struct Bird {
     direction: f32,
 }
 
+impl Bird {
+    fn new(position: Position, size: f32, velocity: f32, direction: f32) -> Self {
+        Self {
+            position,
+            size,
+            velocity,
+            direction,
+        }
+    }
+
+    fn default_spawn() -> Self {
+        Self::new(
+            Position {
+                x: screen_width() / 2.0,
+                y: screen_height() / 2.0,
+            },
+            30.0,
+            2.0,
+            1.0,
+        )
+    }
+}
+
 struct Position {
     x: f32,
     y: f32,
+}
+
+impl Position {
+    fn new(x: f32, y: f32) -> Self {
+        Self {
+            x,
+            y,
+        }
+    }
 }
 
 struct Obstacle {
@@ -18,38 +50,54 @@ struct Obstacle {
     height: f32,
 }
 
+impl Obstacle {
+    fn new(position: Position, width: f32, height: f32) -> Self {
+        Self {
+            position,
+            width,
+            height,
+        }
+    }
+    fn default_spawn() -> Self {
+        Self::new(
+            Position {
+                x: screen_width() - 60.0,
+                y: 0.0,
+            },
+            60.0,
+            120.0,
+        )
+    }
+}
+
 #[macroquad::main("Flappy bird")]
 async fn main() {
-    let mut birdie = Bird {
-        position: Position {
-            x: screen_width() / 2.0,
-            y: screen_height() / 2.0,
-        },
-        size: 30.0,
-        velocity: 2.0,
-        direction: 1.0,
-    };
-    let mut obstacle = Obstacle {
-        position: Position {
-            x: screen_width() - 60.0,
-            y: 0.0,
-        },
-        width: 60.0,
-        height: 120.0,
-    };
-    println!("Screen width: {} and height: {}",screen_width(), screen_height());
+    let mut birdie = Bird::default_spawn();
+    let mut obstacle = Obstacle::default_spawn();
+    let mut has_collided = false;
+    let mut score = 22;
     loop {
-        clear_background(BLUE);
-        let score = 22;
-        draw_text(format!("Your score: {}",score), 20.0, 20.0, 30.0, BLACK);
-        if is_key_pressed(KeyCode::Space) {
-            if birdie.position.y>= 30.0 {
-                birdie.velocity = -8.0;
-                // birdie.position.y -= birdie.velocity;
+        if has_collided {
+            // GAME OVER
+            clear_background(RED);
+            draw_text("GAME OVER!", screen_width()/2.0, screen_width()/2.0, 30.0, BLACK);
+            if is_key_pressed(KeyCode::R) {
+                reset_game(&mut birdie, &mut obstacle, &mut has_collided, &mut score);
             }
+
+            // show_game_over();
+        } else {
+            clear_background(BLUE);
+            if is_key_pressed(KeyCode::Space) {
+                if birdie.position.y >= 30.0 {
+                    birdie.velocity = -8.0;
+                }
+            }
+            gravity(&mut birdie);
+            paint_scenery(&mut obstacle);
+            has_collided = detect_collision(&birdie, &obstacle);
         }
-        gravity(&mut birdie);
-        paint_scenery(&mut obstacle);
+        draw_text(format!("Your score: {}", score), 20.0, 20.0, 30.0, BLACK);
         draw_bird(&birdie);
         draw_obstacle(&obstacle);
         next_frame().await
@@ -79,7 +127,6 @@ fn draw_bird(bird: &Bird) {
     draw_circle(bird.position.x + 12.0, bird.position.y - 15.0, 10.0, WHITE);
     draw_circle(bird.position.x + 12.0, bird.position.y - 15.0, 5.0, BLACK);
 
-
     // Wings
     // let v4: Vec2 = Vec2 {
     //     x: bird.position.x,
@@ -93,12 +140,24 @@ fn draw_bird(bird: &Bird) {
 }
 
 fn draw_obstacle(obstacle: &Obstacle) {
-    draw_rectangle(obstacle.position.x, obstacle.position.y, obstacle.width, obstacle.height, GREEN);
-    draw_rectangle(obstacle.position.x - 10.0, obstacle.height, obstacle.width + 20.0, 15.0, GREEN);
+    draw_rectangle(
+        obstacle.position.x,
+        obstacle.position.y,
+        obstacle.width,
+        obstacle.height,
+        GREEN,
+    );
+    draw_rectangle(
+        obstacle.position.x - 10.0,
+        obstacle.height,
+        obstacle.width + 20.0,
+        15.0,
+        GREEN,
+    );
 }
 
-fn gravity(bird: &mut Bird) {        
-    if bird.position.y<= screen_height() - bird.size {
+fn gravity(bird: &mut Bird) {
+    if bird.position.y <= screen_height() - bird.size {
         bird.velocity += 0.4;
         bird.position.y += bird.velocity;
     } else {
@@ -111,6 +170,24 @@ fn paint_scenery(obstacle: &mut Obstacle) {
     if obstacle.position.x + obstacle.width <= 0.0 {
         obstacle.position.x = screen_width() - obstacle.width;
     } else {
-        obstacle.position.x -=10.0;
+        obstacle.position.x -= 10.0;
     }
+}
+
+fn detect_collision(bird: &Bird, obstacle: &Obstacle) -> bool {
+    let bird_circle = Circle::new(bird.position.x, bird.position.y, bird.size);
+    let obstacle_rect = Rect::new(
+        obstacle.position.x,
+        obstacle.position.y,
+        obstacle.width,
+        obstacle.height,
+    );
+    return bird_circle.overlaps_rect(&obstacle_rect);
+}
+
+fn reset_game(bird: &mut Bird, obstacle: &mut Obstacle, has_collided: &mut bool, score: &mut u32) {
+    *bird = Bird::default_spawn();
+    *obstacle = Obstacle::default_spawn();
+    *has_collided = false;
+    *score = 0;
 }
