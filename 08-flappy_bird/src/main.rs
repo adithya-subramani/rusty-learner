@@ -48,14 +48,16 @@ struct Obstacle {
     position: Position,
     width: f32,
     height: f32,
+    counted: bool,
 }
 
 impl Obstacle {
-    fn new(position: Position, width: f32, height: f32) -> Self {
+    fn new(position: Position, width: f32, height: f32, counted: bool) -> Self {
         Self {
             position,
             width,
             height,
+            counted,
         }
     }
     fn default_spawn() -> Self {
@@ -66,6 +68,7 @@ impl Obstacle {
             },
             60.0,
             120.0,
+            false,
         )
     }
 }
@@ -75,7 +78,7 @@ async fn main() {
     let mut birdie = Bird::default_spawn();
     let mut obstacle = Obstacle::default_spawn();
     let mut has_collided = false;
-    let mut score = 22;
+    let mut score = 0;
     loop {
         if has_collided {
             // GAME OVER
@@ -96,6 +99,7 @@ async fn main() {
             gravity(&mut birdie);
             paint_scenery(&mut obstacle);
             has_collided = detect_collision(&birdie, &obstacle);
+            rescore(&birdie, &mut obstacle, &mut score);
         }
         draw_text(format!("Your score: {}", score), 20.0, 20.0, 30.0, BLACK);
         draw_bird(&birdie);
@@ -168,7 +172,8 @@ fn gravity(bird: &mut Bird) {
 
 fn paint_scenery(obstacle: &mut Obstacle) {
     if obstacle.position.x + obstacle.width <= 0.0 {
-        obstacle.position.x = screen_width() - obstacle.width;
+        // obstacle.position.x = screen_width() - obstacle.width;
+        *obstacle = Obstacle::default_spawn();
     } else {
         obstacle.position.x -= 10.0;
     }
@@ -183,6 +188,14 @@ fn detect_collision(bird: &Bird, obstacle: &Obstacle) -> bool {
         obstacle.height,
     );
     return bird_circle.overlaps_rect(&obstacle_rect);
+}
+
+fn rescore(bird: &Bird, obstacle:&mut Obstacle,score: &mut u32) {
+    // Check birdie's center with Obstacle's right
+    if !obstacle.counted && (bird.position.y >= obstacle.position.y + obstacle.width) {
+        *score += 1;
+        obstacle.counted = true;
+    }
 }
 
 fn reset_game(bird: &mut Bird, obstacle: &mut Obstacle, has_collided: &mut bool, score: &mut u32) {
