@@ -86,6 +86,7 @@ impl Obstacle {
 
 #[macroquad::main("Flappy bird")]
 async fn main() {
+    let mut high_score = 0;
     let mut game_state = GameState::Ready;
     let mut birdie = Bird::default_spawn();
     let mut obstacles: Vec<Obstacle> = Vec::new();
@@ -115,7 +116,7 @@ async fn main() {
                     }
                 }
                 gravity(&mut birdie);
-                move_obstacles(&mut obstacles);
+                move_obstacles(&mut obstacles, score);
                 has_collided = detect_collision(&birdie, &obstacles)
                     || birdie.position.y + birdie.size >= screen_height();
                 if has_collided {
@@ -139,7 +140,10 @@ async fn main() {
         }
         draw_bird(&birdie);
         draw_obstacle(&obstacles);
-        draw_text(format!("Your score: {}", score), 20.0, 20.0, 30.0, BLACK);
+        if score > high_score {
+            high_score = score;
+        }
+        draw_text(format!("Your score: {}\t Highest score:{}", score, high_score), 20.0, 20.0, 30.0, BLACK);
         next_frame().await
     }
 }
@@ -202,10 +206,11 @@ fn gravity(bird: &mut Bird) {
     }
 }
 
-fn move_obstacles(obstacles: &mut Vec<Obstacle>) {
+fn move_obstacles(obstacles: &mut Vec<Obstacle>, score: u32) {
+    let obstacle_speed = (300.0 +(((score / 5) as f32) * 25.0)).min(500.0);
     // Move every obstacle first
     for obstacle in obstacles.iter_mut() {
-        obstacle.position.x -= 300.0 * get_frame_time();
+        obstacle.position.x -= obstacle_speed * get_frame_time();
     }
 
     // Find the rightmost position
