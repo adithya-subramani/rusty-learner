@@ -1,8 +1,13 @@
 use macroquad::prelude::*;
 
-
 const OBSTACLE_SPACING: f32 = 250.0;
 
+
+enum GameState {
+    Ready,
+    Playing,
+    GameOver,
+}
 
 struct Bird {
     position: Position,
@@ -28,7 +33,7 @@ impl Bird {
                 y: screen_height() / 2.0,
             },
             30.0,
-            2.0,
+            120.0,
             1.0,
         )
     }
@@ -37,15 +42,6 @@ impl Bird {
 struct Position {
     x: f32,
     y: f32,
-}
-
-impl Position {
-    fn new(x: f32, y: f32) -> Self {
-        Self {
-            x,
-            y,
-        }
-    }
 }
 
 struct Obstacle {
@@ -71,7 +67,7 @@ impl Obstacle {
                 y: 0.0,
             },
             60.0,
-            120.0,
+            rand::gen_range(80.0, 300.0),
             false,
         )
     }
@@ -82,7 +78,7 @@ impl Obstacle {
                 y: obstacle.position.y,
             },
             obstacle.width,
-            obstacle.height,
+            rand::gen_range(80.0, 300.0),
             false,
         )
     }
@@ -90,33 +86,56 @@ impl Obstacle {
 
 #[macroquad::main("Flappy bird")]
 async fn main() {
+    let mut game_state = GameState::Ready;
     let mut birdie = Bird::default_spawn();
-    // let mut obstacle = Obstacle::default_spawn();
-    let mut obstacles: Vec<Obstacle> = Vec::new(); 
+    let mut obstacles: Vec<Obstacle> = Vec::new();
     let mut has_collided = false;
     let mut score = 0;
-    reset_game(&mut birdie, &mut obstacles, &mut has_collided, &mut score);
+    reset_game(&mut game_state, &mut birdie, &mut obstacles, &mut has_collided, &mut score);
     loop {
-        if has_collided {
-            // GAME OVER
-            clear_background(RED);
-            draw_text("GAME OVER!", screen_width()/2.0, screen_width()/2.0, 30.0, BLACK);
-            if is_key_pressed(KeyCode::R) {
-                reset_game(&mut birdie, &mut obstacles, &mut has_collided, &mut score);
-            }
-
-            // show_game_over();
-        } else {
-            clear_background(BLUE);
-            if is_key_pressed(KeyCode::Space) {
-                if birdie.position.y >= 30.0 {
-                    birdie.velocity = -8.0;
+        match game_state {
+            GameState::Ready => {
+                clear_background(BLUE);
+                draw_text(
+                    "Press <Space> to play!",
+                    screen_width() / 2.0,
+                    screen_height() / 2.0,
+                    30.0,
+                    BLACK,
+                );
+                if is_key_pressed(KeyCode::Space) {
+                    game_state = GameState::Playing;
                 }
             }
-            gravity(&mut birdie);
-            move_obstacles(&mut obstacles);
-            has_collided = detect_collision(&birdie, &obstacles) || birdie.position.y + birdie.size >= screen_height();
-            rescore(&birdie, &mut obstacles, &mut score);
+            GameState::Playing => {
+                clear_background(BLUE);
+                if is_key_pressed(KeyCode::Space) {
+                    if birdie.position.y >= 30.0 {
+                        birdie.velocity = -480.0;
+                    }
+                }
+                gravity(&mut birdie);
+                move_obstacles(&mut obstacles);
+                has_collided = detect_collision(&birdie, &obstacles)
+                    || birdie.position.y + birdie.size >= screen_height();
+                if has_collided {
+                    game_state = GameState::GameOver;
+                }
+                rescore(&birdie, &mut obstacles, &mut score);
+            }
+            GameState::GameOver => {
+                clear_background(RED);
+                draw_text(
+                    "GAME OVER!",
+                    screen_width() / 2.0,
+                    screen_height() / 2.0,
+                    30.0,
+                    BLACK,
+                );
+                if is_key_pressed(KeyCode::R) {
+                    reset_game(&mut game_state, &mut birdie, &mut obstacles, &mut has_collided, &mut score);
+                }
+            }
         }
         draw_bird(&birdie);
         draw_obstacle(&obstacles);
@@ -147,17 +166,6 @@ fn draw_bird(bird: &Bird) {
     // Eye
     draw_circle(bird.position.x + 12.0, bird.position.y - 15.0, 10.0, WHITE);
     draw_circle(bird.position.x + 12.0, bird.position.y - 15.0, 5.0, BLACK);
-
-    // Wings
-    // let v4: Vec2 = Vec2 {
-    //     x: bird.position.x,
-    //     y: bird.position.y + 35.0,
-    // };
-    // let v5: Vec2 = Vec2 {
-    //     x: bird.position.x - 50.0,
-    //     y: bird.position.y,
-    // };
-    // draw_triangle(v1, v4, v5, BLACK);
 }
 
 fn draw_obstacle(obstacles: &Vec<Obstacle>) {
@@ -180,9 +188,14 @@ fn draw_obstacle(obstacles: &Vec<Obstacle>) {
 }
 
 fn gravity(bird: &mut Bird) {
+    let dt = get_frame_time();
+
     if bird.position.y <= screen_height() - bird.size {
-        bird.velocity += 0.4;
-        bird.position.y += bird.velocity;
+        // Gravity changes velocity
+        bird.velocity += 1440.0 * dt;
+
+        // Velocity changes position
+        bird.position.y += bird.velocity * dt;
     } else {
         bird.velocity = 0.0;
         bird.position.y = screen_height() - bird.size;
@@ -192,7 +205,7 @@ fn gravity(bird: &mut Bird) {
 fn move_obstacles(obstacles: &mut Vec<Obstacle>) {
     // Move every obstacle first
     for obstacle in obstacles.iter_mut() {
-        obstacle.position.x -= 10.0;
+        obstacle.position.x -= 300.0 * get_frame_time();
     }
 
     // Find the rightmost position
@@ -221,7 +234,15 @@ fn detect_collision(bird: &Bird, obstacles: &Vec<Obstacle>) -> bool {
             obstacle.width,
             obstacle.height,
         );
-        if bird_circle.overlaps_rect(&obstacle_rect) {
+        let obstacle_end_rect = Rect::new(
+            obstacle.position.x - 10.0,
+            obstacle.height,
+            obstacle.width + 20.0,
+            15.0,
+        );
+        if bird_circle.overlaps_rect(&obstacle_rect)
+            || bird_circle.overlaps_rect(&obstacle_end_rect)
+        {
             collided = true;
             break;
         }
@@ -229,9 +250,9 @@ fn detect_collision(bird: &Bird, obstacles: &Vec<Obstacle>) -> bool {
     return collided;
 }
 
-fn rescore(bird: &Bird, obstacles:&mut Vec<Obstacle>,score: &mut u32) {
+fn rescore(bird: &Bird, obstacles: &mut Vec<Obstacle>, score: &mut u32) {
     // Check birdie's center with Obstacle's right
-    for obstacle in obstacles {    
+    for obstacle in obstacles {
         if !obstacle.counted && (bird.position.x >= obstacle.position.x + obstacle.width) {
             *score += 1;
             obstacle.counted = true;
@@ -240,11 +261,13 @@ fn rescore(bird: &Bird, obstacles:&mut Vec<Obstacle>,score: &mut u32) {
 }
 
 fn reset_game(
+    game_state: &mut GameState,
     bird: &mut Bird,
     obstacles: &mut Vec<Obstacle>,
     has_collided: &mut bool,
     score: &mut u32,
 ) {
+    *game_state = GameState::Ready;
     *bird = Bird::default_spawn();
     obstacles.clear();
 
@@ -254,10 +277,7 @@ fn reset_game(
     obstacles.push(Obstacle::default_spawn());
 
     for _ in 1..count {
-        let next = Obstacle::spaced_spawn(
-            obstacles.last().unwrap(),
-            spacing,
-        );
+        let next = Obstacle::spaced_spawn(obstacles.last().unwrap(), spacing);
         obstacles.push(next);
     }
 
