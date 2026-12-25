@@ -2,7 +2,6 @@ use macroquad::prelude::*;
 
 const OBSTACLE_SPACING: f32 = 250.0;
 
-
 enum GameState {
     Ready,
     Playing,
@@ -44,43 +43,63 @@ struct Position {
     y: f32,
 }
 
+impl Position {
+    fn new(x: f32, y: f32) -> Self {
+        Self { x, y }
+    }
+}
+
+enum ObstacleAnchor {
+    Top,
+    Bottom,
+}
+
 struct Obstacle {
     position: Position,
     width: f32,
     height: f32,
     counted: bool,
+    anchor: ObstacleAnchor,
 }
 
 impl Obstacle {
-    fn new(position: Position, width: f32, height: f32, counted: bool) -> Self {
+    fn new(
+        position: Position,
+        width: f32,
+        height: f32,
+        counted: bool,
+        anchor: ObstacleAnchor,
+    ) -> Self {
         Self {
             position,
             width,
             height,
             counted,
+            anchor,
         }
     }
+    fn spawn_at(x: f32, width: f32) -> Self {
+        let height = rand::gen_range(80.0, 300.0);
+
+        let (anchor, y) = if rand::gen_range(0, 2) == 0 {
+            (ObstacleAnchor::Top, 0.0)
+        } else {
+            (ObstacleAnchor::Bottom, screen_height() - height)
+        };
+
+        Self::new(Position::new(x, y), width, height, false, anchor)
+    }
     fn default_spawn() -> Self {
-        Self::new(
-            Position {
-                x: screen_width() - 60.0,
-                y: 0.0,
-            },
-            60.0,
-            rand::gen_range(80.0, 300.0),
-            false,
-        )
+        Self::spawn_at(screen_width() - 60.0, 60.0)
     }
     fn spaced_spawn(obstacle: &Obstacle, space: f32) -> Self {
-        Self::new(
-            Position {
-                x: obstacle.position.x + space,
-                y: obstacle.position.y,
-            },
-            obstacle.width,
-            rand::gen_range(80.0, 300.0),
-            false,
-        )
+        Self::spawn_at(obstacle.position.x + space, obstacle.width)
+    }
+    fn cap_y(&self) -> f32 {
+        match self.anchor {
+            ObstacleAnchor::Top => self.position.y + self.height,
+            ObstacleAnchor::Bottom => self.position.y - 15.0,
+        }
     }
 }
 
@@ -92,7 +111,13 @@ async fn main() {
     let mut obstacles: Vec<Obstacle> = Vec::new();
     let mut has_collided = false;
     let mut score = 0;
-    reset_game(&mut game_state, &mut birdie, &mut obstacles, &mut has_collided, &mut score);
+    reset_game(
+        &mut game_state,
+        &mut birdie,
+        &mut obstacles,
+        &mut has_collided,
+        &mut score,
+    );
     loop {
         match game_state {
             GameState::Ready => {
@@ -134,7 +159,13 @@ async fn main() {
                     BLACK,
                 );
                 if is_key_pressed(KeyCode::R) {
-                    reset_game(&mut game_state, &mut birdie, &mut obstacles, &mut has_collided, &mut score);
+                    reset_game(
+                        &mut game_state,
+                        &mut birdie,
+                        &mut obstacles,
+                        &mut has_collided,
+                        &mut score,
+                    );
                 }
             }
         }
@@ -143,7 +174,13 @@ async fn main() {
         if score > high_score {
             high_score = score;
         }
-        draw_text(format!("Your score: {}\t Highest score:{}", score, high_score), 20.0, 20.0, 30.0, BLACK);
+        draw_text(
+            format!("Your score: {}\t Highest score:{}", score, high_score),
+            20.0,
+            20.0,
+            30.0,
+            BLACK,
+        );
         next_frame().await
     }
 }
@@ -183,7 +220,7 @@ fn draw_obstacle(obstacles: &Vec<Obstacle>) {
         );
         draw_rectangle(
             obstacle.position.x - 10.0,
-            obstacle.height,
+            obstacle.cap_y(),
             obstacle.width + 20.0,
             15.0,
             GREEN,
@@ -207,7 +244,7 @@ fn gravity(bird: &mut Bird) {
 }
 
 fn move_obstacles(obstacles: &mut Vec<Obstacle>, score: u32) {
-    let obstacle_speed = (300.0 +(((score / 5) as f32) * 25.0)).min(500.0);
+    let obstacle_speed = (300.0 + (((score / 5) as f32) * 25.0)).min(500.0);
     // Move every obstacle first
     for obstacle in obstacles.iter_mut() {
         obstacle.position.x -= obstacle_speed * get_frame_time();
@@ -241,7 +278,7 @@ fn detect_collision(bird: &Bird, obstacles: &Vec<Obstacle>) -> bool {
         );
         let obstacle_end_rect = Rect::new(
             obstacle.position.x - 10.0,
-            obstacle.height,
+            obstacle.cap_y(),
             obstacle.width + 20.0,
             15.0,
         );
