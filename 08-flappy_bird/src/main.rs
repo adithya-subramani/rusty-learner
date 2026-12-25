@@ -1,5 +1,9 @@
 use macroquad::prelude::*;
 
+
+const OBSTACLE_SPACING: f32 = 250.0;
+
+
 struct Bird {
     position: Position,
     size: f32,
@@ -71,21 +75,34 @@ impl Obstacle {
             false,
         )
     }
+    fn spaced_spawn(obstacle: &Obstacle, space: f32) -> Self {
+        Self::new(
+            Position {
+                x: obstacle.position.x + space,
+                y: obstacle.position.y,
+            },
+            obstacle.width,
+            obstacle.height,
+            false,
+        )
+    }
 }
 
 #[macroquad::main("Flappy bird")]
 async fn main() {
     let mut birdie = Bird::default_spawn();
-    let mut obstacle = Obstacle::default_spawn();
+    // let mut obstacle = Obstacle::default_spawn();
+    let mut obstacles: Vec<Obstacle> = Vec::new(); 
     let mut has_collided = false;
     let mut score = 0;
+    reset_game(&mut birdie, &mut obstacles, &mut has_collided, &mut score);
     loop {
         if has_collided {
             // GAME OVER
             clear_background(RED);
             draw_text("GAME OVER!", screen_width()/2.0, screen_width()/2.0, 30.0, BLACK);
             if is_key_pressed(KeyCode::R) {
-                reset_game(&mut birdie, &mut obstacle, &mut has_collided, &mut score);
+                reset_game(&mut birdie, &mut obstacles, &mut has_collided, &mut score);
             }
 
             // show_game_over();
@@ -97,13 +114,13 @@ async fn main() {
                 }
             }
             gravity(&mut birdie);
-            paint_scenery(&mut obstacle);
-            has_collided = detect_collision(&birdie, &obstacle);
-            rescore(&birdie, &mut obstacle, &mut score);
+            move_obstacles(&mut obstacles);
+            has_collided = detect_collision(&birdie, &obstacles) || birdie.position.y + birdie.size >= screen_height();
+            rescore(&birdie, &mut obstacles, &mut score);
         }
-        draw_text(format!("Your score: {}", score), 20.0, 20.0, 30.0, BLACK);
         draw_bird(&birdie);
-        draw_obstacle(&obstacle);
+        draw_obstacle(&obstacles);
+        draw_text(format!("Your score: {}", score), 20.0, 20.0, 30.0, BLACK);
         next_frame().await
     }
 }
@@ -143,21 +160,23 @@ fn draw_bird(bird: &Bird) {
     // draw_triangle(v1, v4, v5, BLACK);
 }
 
-fn draw_obstacle(obstacle: &Obstacle) {
-    draw_rectangle(
-        obstacle.position.x,
-        obstacle.position.y,
-        obstacle.width,
-        obstacle.height,
-        GREEN,
-    );
-    draw_rectangle(
-        obstacle.position.x - 10.0,
-        obstacle.height,
-        obstacle.width + 20.0,
-        15.0,
-        GREEN,
-    );
+fn draw_obstacle(obstacles: &Vec<Obstacle>) {
+    for obstacle in obstacles {
+        draw_rectangle(
+            obstacle.position.x,
+            obstacle.position.y,
+            obstacle.width,
+            obstacle.height,
+            GREEN,
+        );
+        draw_rectangle(
+            obstacle.position.x - 10.0,
+            obstacle.height,
+            obstacle.width + 20.0,
+            15.0,
+            GREEN,
+        );
+    }
 }
 
 fn gravity(bird: &mut Bird) {
@@ -170,37 +189,78 @@ fn gravity(bird: &mut Bird) {
     }
 }
 
-fn paint_scenery(obstacle: &mut Obstacle) {
-    if obstacle.position.x + obstacle.width <= 0.0 {
-        // obstacle.position.x = screen_width() - obstacle.width;
-        *obstacle = Obstacle::default_spawn();
-    } else {
+fn move_obstacles(obstacles: &mut Vec<Obstacle>) {
+    // Move every obstacle first
+    for obstacle in obstacles.iter_mut() {
         obstacle.position.x -= 10.0;
     }
-}
 
-fn detect_collision(bird: &Bird, obstacle: &Obstacle) -> bool {
+    // Find the rightmost position
+    let mut rightmost_x = obstacles
+        .iter()
+        .max_by(|a, b| a.position.x.total_cmp(&b.position.x))
+        .map(|obstacle| obstacle.position.x)
+        .unwrap_or(0.0);
+
+    // Recycle off-screen obstacles
+    for obstacle in obstacles.iter_mut() {
+        if obstacle.position.x + obstacle.width + 10.0 <= 0.0 {
+            rightmost_x += OBSTACLE_SPACING;
+            obstacle.position.x = rightmost_x;
+            obstacle.counted = false;
+        }
+    }
+}
+fn detect_collision(bird: &Bird, obstacles: &Vec<Obstacle>) -> bool {
     let bird_circle = Circle::new(bird.position.x, bird.position.y, bird.size);
-    let obstacle_rect = Rect::new(
-        obstacle.position.x,
-        obstacle.position.y,
-        obstacle.width,
-        obstacle.height,
-    );
-    return bird_circle.overlaps_rect(&obstacle_rect);
+    let mut collided = false;
+    for obstacle in obstacles {
+        let obstacle_rect = Rect::new(
+            obstacle.position.x,
+            obstacle.position.y,
+            obstacle.width,
+            obstacle.height,
+        );
+        if bird_circle.overlaps_rect(&obstacle_rect) {
+            collided = true;
+            break;
+        }
+    }
+    return collided;
 }
 
-fn rescore(bird: &Bird, obstacle:&mut Obstacle,score: &mut u32) {
+fn rescore(bird: &Bird, obstacles:&mut Vec<Obstacle>,score: &mut u32) {
     // Check birdie's center with Obstacle's right
-    if !obstacle.counted && (bird.position.y >= obstacle.position.y + obstacle.width) {
-        *score += 1;
-        obstacle.counted = true;
+    for obstacle in obstacles {    
+        if !obstacle.counted && (bird.position.x >= obstacle.position.x + obstacle.width) {
+            *score += 1;
+            obstacle.counted = true;
+        }
     }
 }
 
-fn reset_game(bird: &mut Bird, obstacle: &mut Obstacle, has_collided: &mut bool, score: &mut u32) {
+fn reset_game(
+    bird: &mut Bird,
+    obstacles: &mut Vec<Obstacle>,
+    has_collided: &mut bool,
+    score: &mut u32,
+) {
     *bird = Bird::default_spawn();
-    *obstacle = Obstacle::default_spawn();
+    obstacles.clear();
+
+    let spacing = OBSTACLE_SPACING;
+    let count = (screen_width() / spacing).ceil() as usize + 2;
+
+    obstacles.push(Obstacle::default_spawn());
+
+    for _ in 1..count {
+        let next = Obstacle::spaced_spawn(
+            obstacles.last().unwrap(),
+            spacing,
+        );
+        obstacles.push(next);
+    }
+
     *has_collided = false;
     *score = 0;
 }
