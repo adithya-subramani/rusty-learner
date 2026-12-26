@@ -1,4 +1,5 @@
 use macroquad::prelude::*;
+use macroquad::audio::{load_sound, play_sound, PlaySoundParams};
 
 const OBSTACLE_SPACING: f32 = 250.0;
 const GROUND_HEIGHT: f32 = 35.0;
@@ -130,6 +131,9 @@ impl Cloud {
 #[macroquad::main("Flappy bird")]
 async fn main() {
     let font = load_ttf_font("assets/Nunito-Bold.ttf").await.ok();
+    let flap_sound = load_sound("assets/flap.wav").await.ok();
+    let score_sound = load_sound("assets/score.wav").await.ok();
+    let collision_sound = load_sound("assets/collision.wav").await.ok();
     let mut high_score = 0;
     let mut game_state = GameState::Ready;
     let mut birdie = Bird::default_spawn();
@@ -168,6 +172,9 @@ async fn main() {
                         birdie.velocity = -480.0;
                         birdie.flap_timer = 0.2;
                         spawn_particles(&mut particles, &birdie, false);
+                        if let Some(sound) = flap_sound.as_ref() {
+                            play_sound(sound, PlaySoundParams { looped: false, volume: 0.45 });
+                        }
                     }
                 }
                 birdie.flap_timer = (birdie.flap_timer - get_frame_time()).max(0.0);
@@ -182,11 +189,17 @@ async fn main() {
                     game_state = GameState::GameOver;
                     shake_timer = 0.18;
                     spawn_particles(&mut particles, &birdie, true);
+                    if let Some(sound) = collision_sound.as_ref() {
+                        play_sound(sound, PlaySoundParams { looped: false, volume: 0.55 });
+                    }
                 } else {
                     let previous_score = score;
                     rescore(&birdie, &mut obstacles, &mut score);
                     if score > previous_score {
                         score_timer = 0.25;
+                        if let Some(sound) = score_sound.as_ref() {
+                            play_sound(sound, PlaySoundParams { looped: false, volume: 0.5 });
+                        }
                     }
                 }
             }
