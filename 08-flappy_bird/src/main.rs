@@ -231,13 +231,18 @@ fn draw_obstacle(obstacles: &Vec<Obstacle>) {
 fn gravity(bird: &mut Bird) {
     let dt = get_frame_time();
 
-    if bird.position.y <= screen_height() - bird.size {
-        // Gravity changes velocity
-        bird.velocity += 1440.0 * dt;
+    // Gravity changes velocity
+    bird.velocity += 1440.0 * dt;
 
-        // Velocity changes position
-        bird.position.y += bird.velocity * dt;
-    } else {
+    // Velocity changes position
+    bird.position.y += bird.velocity * dt;
+
+    if bird.position.y < bird.size {
+        bird.velocity = 0.0;
+        bird.position.y = bird.size;
+    }
+
+    if bird.position.y > screen_height() - bird.size {
         bird.velocity = 0.0;
         bird.position.y = screen_height() - bird.size;
     }
