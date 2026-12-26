@@ -18,6 +18,7 @@ struct Bird {
     size: f32,
     velocity: f32,
     direction: f32,
+    flap_timer: f32,
 }
 
 impl Bird {
@@ -27,6 +28,7 @@ impl Bird {
             size,
             velocity,
             direction,
+            flap_timer: 0.0,
         }
     }
 
@@ -114,20 +116,14 @@ struct Cloud {
 }
 
 impl Cloud {
-    fn new(
-        position: Position,
-        size: f32,
-    ) -> Self {
-        Self {
-            position,
-            size,
-        }
+    fn new(position: Position, size: f32) -> Self {
+        Self { position, size }
     }
     fn spawn_random() -> Self {
         let x = rand::gen_range(80.0, screen_width() - 80.0);
         let y = rand::gen_range(80.0, screen_height() - 80.0);
         let size = rand::gen_range(10.0, 50.0);
-        Self::new(Position::new(x,y), size)
+        Self::new(Position::new(x, y), size)
     }
 }
 
@@ -160,8 +156,10 @@ async fn main() {
                 if is_key_pressed(KeyCode::Space) {
                     if birdie.position.y >= 30.0 {
                         birdie.velocity = -480.0;
+                        birdie.flap_timer = 0.2;
                     }
                 }
+                birdie.flap_timer = (birdie.flap_timer - get_frame_time()).max(0.0);
                 gravity(&mut birdie);
                 move_obstacles(&mut obstacles, score);
                 move_clouds(&mut clouds);
@@ -232,34 +230,30 @@ fn draw_bird(bird: &Bird) {
     draw_ellipse(x, y, 30.0 * s, 25.0 * s, 0.0, body);
 
     // Belly
-    draw_ellipse(
-        x + 5.0 * s, y + 10.0 * s,
-        22.0 * s, 14.0 * s, 0.0, belly,
-    );
+    draw_ellipse(x + 5.0 * s, y + 10.0 * s, 22.0 * s, 14.0 * s, 0.0, belly);
+
+    let progress = 1.0 - bird.flap_timer / 0.2;
+    let oscillation = (progress * std::f32::consts::TAU).sin();
+    let wing_angle = -18.0 + oscillation * 30.0;
 
     // Wing
     draw_ellipse(
-        x - 13.0 * s, y + 5.0 * s,
-        17.0 * s, 10.0 * s, -18.0, wing,
+        x - 13.0 * s,
+        y + 5.0 * s,
+        17.0 * s,
+        10.0 * s,
+        wing_angle,
+        wing,
     );
 
     // Eye
-    draw_ellipse(
-        x + 14.0 * s, y - 10.0 * s,
-        10.0 * s, 12.0 * s, 0.0, WHITE,
-    );
+    draw_ellipse(x + 14.0 * s, y - 10.0 * s, 10.0 * s, 12.0 * s, 0.0, WHITE);
 
     // Pupil
-    draw_circle(
-        x + 17.0 * s, y - 10.0 * s,
-        5.5 * s, pupil,
-    );
+    draw_circle(x + 17.0 * s, y - 10.0 * s, 5.5 * s, pupil);
 
     // Eye highlight
-    draw_circle(
-        x + 19.0 * s, y - 13.0 * s,
-        2.0 * s, WHITE,
-    );
+    draw_circle(x + 19.0 * s, y - 13.0 * s, 2.0 * s, WHITE);
 
     // Beak
     draw_triangle(
@@ -269,16 +263,10 @@ fn draw_bird(bird: &Bird) {
         beak,
     );
 
-    draw_ellipse(
-        x + 25.0 * s, y + 3.5 * s,
-        4.0 * s, 6.5 * s, 0.0, beak,
-    );
+    draw_ellipse(x + 25.0 * s, y + 3.5 * s, 4.0 * s, 6.5 * s, 0.0, beak);
 
     // Cheek
-    draw_ellipse(
-        x + 15.0 * s, y + 9.0 * s,
-        5.0 * s, 3.0 * s, 0.0, cheek,
-    );
+    draw_ellipse(x + 15.0 * s, y + 9.0 * s, 5.0 * s, 3.0 * s, 0.0, cheek);
 }
 
 fn draw_obstacles(obstacles: &Vec<Obstacle>) {
@@ -307,24 +295,16 @@ fn draw_obstacles(obstacles: &Vec<Obstacle>) {
         draw_rectangle_lines(x, y, w, h, 2.0, border);
 
         // Pipe cap
-        draw_rectangle(
-            x - 10.0, cap_y, w + 20.0, 15.0, base,
-        );
+        draw_rectangle(x - 10.0, cap_y, w + 20.0, 15.0, base);
 
         // Cap highlight
-        draw_rectangle(
-            x - 3.0, cap_y + 3.0, 12.0, 9.0, highlight,
-        );
+        draw_rectangle(x - 3.0, cap_y + 3.0, 12.0, 9.0, highlight);
 
         // Cap shadow
-        draw_rectangle(
-            x - 10.0, cap_y + 10.0, w + 20.0, 5.0, shadow,
-        );
+        draw_rectangle(x - 10.0, cap_y + 10.0, w + 20.0, 5.0, shadow);
 
         // Cap outline
-        draw_rectangle_lines(
-            x - 10.0, cap_y, w + 20.0, 15.0, 2.0, border,
-        );
+        draw_rectangle_lines(x - 10.0, cap_y, w + 20.0, 15.0, 2.0, border);
     }
 }
 
@@ -338,34 +318,19 @@ fn draw_clouds(clouds: &Vec<Cloud>) {
         let s = cloud.size;
 
         // Soft bottom shadow
-        draw_ellipse(
-            x, y + s * 0.2,
-            s * 1.5, s * 0.52, 0.0, shadow,
-        );
+        draw_ellipse(x, y + s * 0.2, s * 1.5, s * 0.52, 0.0, shadow);
 
         // Left puff
-        draw_ellipse(
-            x - s * 0.85, y,
-            s * 0.65, s * 0.57, 0.0, white,
-        );
+        draw_ellipse(x - s * 0.85, y, s * 0.65, s * 0.57, 0.0, white);
 
         // Main puff
-        draw_ellipse(
-            x - s * 0.13, y - s * 0.45,
-            s * 0.8, s * 0.78, 0.0, white,
-        );
+        draw_ellipse(x - s * 0.13, y - s * 0.45, s * 0.8, s * 0.78, 0.0, white);
 
         // Right puff
-        draw_ellipse(
-            x + s * 0.72, y - s * 0.18,
-            s * 0.67, s * 0.62, 0.0, white,
-        );
+        draw_ellipse(x + s * 0.72, y - s * 0.18, s * 0.67, s * 0.62, 0.0, white);
 
         // Smooth connecting base
-        draw_ellipse(
-            x, y + s * 0.05,
-            s * 1.37, s * 0.47, 0.0, white,
-        );
+        draw_ellipse(x, y + s * 0.05, s * 1.37, s * 0.47, 0.0, white);
     }
 }
 
@@ -506,7 +471,13 @@ fn draw_sky() {
             top.b + (bottom.b - top.b) * t,
             1.0,
         );
-        draw_rectangle(0.0, i as f32 * strip_height, screen_width(), strip_height + 1.0, color);
+        draw_rectangle(
+            0.0,
+            i as f32 * strip_height,
+            screen_width(),
+            strip_height + 1.0,
+            color,
+        );
     }
 }
 
@@ -543,12 +514,17 @@ fn draw_ground() {
 
 fn draw_centered_text(text: &str, y: f32, size: u16, color: Color, font: Option<&Font>) {
     let dimensions = measure_text(text, font, size, 1.0);
-    draw_text_ex(text, (screen_width() - dimensions.width) / 2.0, y, TextParams {
-        font,
-        font_size: size,
-        color,
-        ..Default::default()
-    });
+    draw_text_ex(
+        text,
+        (screen_width() - dimensions.width) / 2.0,
+        y,
+        TextParams {
+            font,
+            font_size: size,
+            color,
+            ..Default::default()
+        },
+    );
 }
 
 fn draw_hud(score: u32, high_score: u32, font: Option<&Font>) {
@@ -564,10 +540,22 @@ fn draw_ready_screen(high_score: u32, font: Option<&Font>) {
     let cy = screen_height() / 2.0;
     let dark = Color::from_rgba(49, 87, 108, 255);
     draw_centered_text("Flappy Bird", cy - 110.0, 52, dark, font);
-    draw_rectangle(cx - 120.0, cy + 59.0, 240.0, 48.0, Color::from_rgba(35, 65, 82, 255));
+    draw_rectangle(
+        cx - 120.0,
+        cy + 59.0,
+        240.0,
+        48.0,
+        Color::from_rgba(35, 65, 82, 255),
+    );
     draw_rectangle(cx - 120.0, cy + 55.0, 240.0, 48.0, dark);
     draw_centered_text("SPACE TO PLAY", cy + 86.0, 24, WHITE, font);
-    draw_centered_text(&format!("Best score: {}", high_score), cy + 140.0, 22, dark, font);
+    draw_centered_text(
+        &format!("Best score: {}", high_score),
+        cy + 140.0,
+        22,
+        dark,
+        font,
+    );
 }
 
 fn draw_game_over_screen(score: u32, high_score: u32, font: Option<&Font>) {
@@ -577,8 +565,20 @@ fn draw_game_over_screen(score: u32, high_score: u32, font: Option<&Font>) {
     let muted = Color::from_rgba(99, 129, 149, 255);
     let panel = Color::from_rgba(249, 252, 255, 255);
     let green = Color::from_rgba(67, 156, 82, 255);
-    draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::from_rgba(20, 45, 64, 110));
-    draw_rectangle(cx - 170.0, cy - 132.0, 340.0, 280.0, Color::from_rgba(20, 45, 64, 70));
+    draw_rectangle(
+        0.0,
+        0.0,
+        screen_width(),
+        screen_height(),
+        Color::from_rgba(20, 45, 64, 110),
+    );
+    draw_rectangle(
+        cx - 170.0,
+        cy - 132.0,
+        340.0,
+        280.0,
+        Color::from_rgba(20, 45, 64, 70),
+    );
     draw_rectangle(cx - 170.0, cy - 140.0, 340.0, 280.0, panel);
     draw_centered_text("Game over!", cy - 85.0, 40, dark, font);
     draw_centered_text("SCORE", cy - 43.0, 18, muted, font);
