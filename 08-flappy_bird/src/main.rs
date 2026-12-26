@@ -103,12 +103,36 @@ impl Obstacle {
     }
 }
 
+struct Cloud {
+    position: Position,
+    size: f32,
+}
+
+impl Cloud {
+    fn new(
+        position: Position,
+        size: f32,
+    ) -> Self {
+        Self {
+            position,
+            size,
+        }
+    }
+    fn spawn_random() -> Self {
+        let x = rand::gen_range(80.0, screen_width() - 80.0);
+        let y = rand::gen_range(80.0, screen_height() - 80.0);
+        let size = rand::gen_range(10.0, 50.0);
+        Self::new(Position::new(x,y), size)
+    }
+}
+
 #[macroquad::main("Flappy bird")]
 async fn main() {
     let mut high_score = 0;
     let mut game_state = GameState::Ready;
     let mut birdie = Bird::default_spawn();
     let mut obstacles: Vec<Obstacle> = Vec::new();
+    let mut clouds: Vec<Cloud> = Vec::new();
     let mut has_collided = false;
     let mut score = 0;
     reset_game(
@@ -117,6 +141,7 @@ async fn main() {
         &mut obstacles,
         &mut has_collided,
         &mut score,
+        &mut clouds,
     );
     loop {
         match game_state {
@@ -142,12 +167,14 @@ async fn main() {
                 }
                 gravity(&mut birdie);
                 move_obstacles(&mut obstacles, score);
+                move_clouds(&mut clouds);
                 has_collided = detect_collision(&birdie, &obstacles)
                     || birdie.position.y + birdie.size >= screen_height();
                 if has_collided {
                     game_state = GameState::GameOver;
+                } else {
+                    rescore(&birdie, &mut obstacles, &mut score);
                 }
-                rescore(&birdie, &mut obstacles, &mut score);
             }
             GameState::GameOver => {
                 clear_background(RED);
@@ -165,10 +192,12 @@ async fn main() {
                         &mut obstacles,
                         &mut has_collided,
                         &mut score,
+                        &mut clouds,
                     );
                 }
             }
         }
+        draw_clouds(&clouds);
         draw_bird(&birdie);
         draw_obstacle(&obstacles);
         if score > high_score {
@@ -228,6 +257,15 @@ fn draw_obstacle(obstacles: &Vec<Obstacle>) {
     }
 }
 
+fn draw_clouds(clouds: &Vec<Cloud>) {
+    for cloud in clouds {
+        draw_circle(cloud.position.x, cloud.position.y, cloud.size, WHITE);
+        draw_circle(cloud.position.x + ((cloud.size /2.0) as f32), cloud.position.y, cloud.size, WHITE);
+        draw_circle(cloud.position.x - ((cloud.size /2.0) as f32), cloud.position.y, cloud.size, WHITE);
+        draw_circle(cloud.position.x, cloud.position.y - ((cloud.size /2.0) as f32), cloud.size, WHITE);
+    }
+}
+
 fn gravity(bird: &mut Bird) {
     let dt = get_frame_time();
 
@@ -266,8 +304,24 @@ fn move_obstacles(obstacles: &mut Vec<Obstacle>, score: u32) {
     for obstacle in obstacles.iter_mut() {
         if obstacle.position.x + obstacle.width + 10.0 <= 0.0 {
             rightmost_x += OBSTACLE_SPACING;
-            obstacle.position.x = rightmost_x;
-            obstacle.counted = false;
+            *obstacle = Obstacle::spawn_at(rightmost_x, obstacle.width);
+        }
+    }
+}
+
+fn move_clouds(clouds: &mut Vec<Cloud>) {
+    let cloud_speed = 30.0;
+    // Move every cloud first
+    for cloud in clouds.iter_mut() {
+        cloud.position.x -= cloud_speed * get_frame_time();
+    }
+
+    // Recycle off-screen clouds
+    for cloud in clouds.iter_mut() {
+        if cloud.position.x + cloud.size * 1.5 <= 0.0 {
+            let mut c = Cloud::spawn_random();
+            c.position.x = screen_width() + c.size * 1.5;
+            *cloud = c;
         }
     }
 }
@@ -313,10 +367,12 @@ fn reset_game(
     obstacles: &mut Vec<Obstacle>,
     has_collided: &mut bool,
     score: &mut u32,
+    clouds: &mut Vec<Cloud>,
 ) {
     *game_state = GameState::Ready;
     *bird = Bird::default_spawn();
     obstacles.clear();
+    clouds.clear();
 
     let spacing = OBSTACLE_SPACING;
     let count = (screen_width() / spacing).ceil() as usize + 2;
@@ -326,6 +382,9 @@ fn reset_game(
     for _ in 1..count {
         let next = Obstacle::spaced_spawn(obstacles.last().unwrap(), spacing);
         obstacles.push(next);
+
+        let c = Cloud::spawn_random();
+        clouds.push(c);
     }
 
     *has_collided = false;
