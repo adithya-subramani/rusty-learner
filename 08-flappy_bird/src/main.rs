@@ -137,6 +137,11 @@ async fn main() {
     let mut clouds: Vec<Cloud> = Vec::new();
     let mut has_collided = false;
     let mut score = 0;
+    let mut particles: Vec<Particle> = Vec::new();
+    let mut ground_offset = 0.0_f32;
+    let mut shake_timer = 0.0_f32;
+    let mut score_timer = 0.0_f32;
+    let mut ready_time = 0.0_f32;
     reset_game(
         &mut game_state,
         &mut birdie,
@@ -146,8 +151,13 @@ async fn main() {
         &mut clouds,
     );
     loop {
+        let dt = get_frame_time();
+        shake_timer = (shake_timer - dt).max(0.0);
+        score_timer = (score_timer - dt).max(0.0);
+        update_particles(&mut particles, dt);
         match game_state {
             GameState::Ready => {
+                ready_time += dt;
                 if is_key_pressed(KeyCode::Space) {
                     game_state = GameState::Playing;
                 }
@@ -157,22 +167,36 @@ async fn main() {
                     if birdie.position.y >= 30.0 {
                         birdie.velocity = -480.0;
                         birdie.flap_timer = 0.2;
+                        spawn_particles(&mut particles, &birdie, false);
                     }
                 }
                 birdie.flap_timer = (birdie.flap_timer - get_frame_time()).max(0.0);
                 gravity(&mut birdie);
+                let speed = (300.0 + (score / 5) as f32 * 25.0).min(500.0);
+                ground_offset = (ground_offset + speed * dt) % 40.0;
                 move_obstacles(&mut obstacles, score);
                 move_clouds(&mut clouds);
                 has_collided = detect_collision(&birdie, &obstacles)
                     || birdie.position.y + birdie.size >= ground_y();
                 if has_collided {
                     game_state = GameState::GameOver;
+                    shake_timer = 0.18;
+                    spawn_particles(&mut particles, &birdie, true);
                 } else {
+                    let previous_score = score;
                     rescore(&birdie, &mut obstacles, &mut score);
+                    if score > previous_score {
+                        score_timer = 0.25;
+                    }
                 }
             }
             GameState::GameOver => {
                 if is_key_pressed(KeyCode::R) {
+                    particles.clear();
+                    ground_offset = 0.0;
+                    shake_timer = 0.0;
+                    score_timer = 0.0;
+                    ready_time = 0.0;
                     reset_game(
                         &mut game_state,
                         &mut birdie,
@@ -186,29 +210,61 @@ async fn main() {
         }
         clear_background(SKYBLUE);
         draw_sky();
+        // Shake the world, not the UI or collision coordinates.
+        let shake = shake_timer / 0.18 * 5.0;
+        let offset = vec2((shake_timer * 170.0).sin(), (shake_timer * 213.0).cos()) * shake;
+        set_camera(&Camera2D {
+            target: vec2(screen_width() / 2.0, screen_height() / 2.0) - offset,
+            zoom: vec2(2.0 / screen_width(), 2.0 / screen_height()),
+            ..Default::default()
+        });
         draw_clouds(&clouds);
         draw_hills();
-        draw_bird(&birdie);
+        let idle = matches!(game_state, GameState::Ready);
+        draw_bird(
+            &birdie,
+            if idle {
+                (ready_time * 3.0).sin() * 7.0
+            } else {
+                0.0
+            },
+            idle,
+        );
+        draw_particles(&particles);
         if !matches!(game_state, GameState::Ready) {
             draw_obstacles(&obstacles);
         }
-        draw_ground();
+        draw_ground(ground_offset);
+        set_default_camera();
         if score > high_score {
             high_score = score;
         }
         match game_state {
             GameState::Ready => draw_ready_screen(high_score, font.as_ref()),
-            GameState::Playing => draw_hud(score, high_score, font.as_ref()),
-            GameState::GameOver => draw_game_over_screen(score, high_score, font.as_ref()),
+            GameState::Playing => draw_hud(score, high_score, font.as_ref(), score_timer),
+            GameState::GameOver => {
+                // Allow the impact burst to finish before covering the world.
+                if shake_timer <= 0.0 && particles.is_empty() {
+                    draw_game_over_screen(score, high_score, font.as_ref());
+                }
+            }
         }
         next_frame().await
     }
 }
 
-fn draw_bird(bird: &Bird) {
+fn draw_bird(bird: &Bird, bob: f32, idle: bool) {
     let x = bird.position.x;
-    let y = bird.position.y;
+    let y = bird.position.y + bob;
     let s = bird.size / 30.0;
+
+    let tilt = if idle {
+        0.0
+    } else {
+        (bird.velocity / 12.0).clamp(-25.0, 65.0)
+    };
+
+    let point = |dx: f32, dy: f32| vec2(x, y) + rotate_point(dx * s, dy * s, tilt);
 
     let body = Color::from_rgba(255, 211, 78, 255);
     let belly = Color::from_rgba(255, 241, 182, 255);
@@ -220,53 +276,57 @@ fn draw_bird(bird: &Bird) {
 
     // Tail
     draw_triangle(
-        vec2(x - 19.0 * s, y - 6.0 * s),
-        vec2(x - 43.0 * s, y - 19.0 * s),
-        vec2(x - 37.0 * s, y + 8.0 * s),
+        point(-19.0, -6.0),
+        point(-43.0, -19.0),
+        point(-37.0, 8.0),
         tail,
     );
 
     // Oval body
-    draw_ellipse(x, y, 30.0 * s, 25.0 * s, 0.0, body);
+    draw_ellipse(x, y, 30.0 * s, 25.0 * s, tilt, body);
 
     // Belly
-    draw_ellipse(x + 5.0 * s, y + 10.0 * s, 22.0 * s, 14.0 * s, 0.0, belly);
+    let p = point(5.0, 10.0);
+    draw_ellipse(p.x, p.y, 22.0 * s, 14.0 * s, tilt, belly);
 
     let progress = 1.0 - bird.flap_timer / 0.2;
     let oscillation = (progress * std::f32::consts::TAU).sin();
     let wing_angle = -18.0 + oscillation * 30.0;
 
     // Wing
-    draw_ellipse(
-        x - 13.0 * s,
-        y + 5.0 * s,
-        17.0 * s,
-        10.0 * s,
-        wing_angle,
-        wing,
-    );
+    let p = point(-13.0, 5.0);
+    draw_ellipse(p.x, p.y, 17.0 * s, 10.0 * s, wing_angle + tilt, wing);
 
     // Eye
-    draw_ellipse(x + 14.0 * s, y - 10.0 * s, 10.0 * s, 12.0 * s, 0.0, WHITE);
+    let p = point(14.0, -10.0);
+    draw_ellipse(p.x, p.y, 10.0 * s, 12.0 * s, tilt, WHITE);
 
     // Pupil
-    draw_circle(x + 17.0 * s, y - 10.0 * s, 5.5 * s, pupil);
+    let p = point(17.0, -10.0);
+    draw_circle(p.x, p.y, 5.5 * s, pupil);
 
     // Eye highlight
-    draw_circle(x + 19.0 * s, y - 13.0 * s, 2.0 * s, WHITE);
+    let p = point(19.0, -13.0);
+    draw_circle(p.x, p.y, 2.0 * s, WHITE);
 
     // Beak
-    draw_triangle(
-        vec2(x + 25.0 * s, y - 3.0 * s),
-        vec2(x + 42.0 * s, y + 4.0 * s),
-        vec2(x + 25.0 * s, y + 10.0 * s),
-        beak,
-    );
+    draw_triangle(point(25.0, -3.0), point(42.0, 4.0), point(25.0, 10.0), beak);
 
-    draw_ellipse(x + 25.0 * s, y + 3.5 * s, 4.0 * s, 6.5 * s, 0.0, beak);
+    let p = point(25.0, 3.5);
+    draw_ellipse(p.x, p.y, 4.0 * s, 6.5 * s, tilt, beak);
 
     // Cheek
-    draw_ellipse(x + 15.0 * s, y + 9.0 * s, 5.0 * s, 3.0 * s, 0.0, cheek);
+    let p = point(15.0, 9.0);
+    draw_ellipse(p.x, p.y, 5.0 * s, 3.0 * s, tilt, cheek);
+}
+
+fn rotate_point(x: f32, y: f32, angle: f32) -> Vec2 {
+    let radians = angle.to_radians();
+
+    vec2(
+        x * radians.cos() - y * radians.sin(),
+        x * radians.sin() + y * radians.cos(),
+    )
 }
 
 fn draw_obstacles(obstacles: &Vec<Obstacle>) {
@@ -494,7 +554,7 @@ fn draw_hills() {
     }
 }
 
-fn draw_ground() {
+fn draw_ground(offset: f32) {
     let y = ground_y();
     let w = screen_width();
     let soil = Color::from_rgba(232, 199, 139, 255);
@@ -504,7 +564,7 @@ fn draw_ground() {
     draw_rectangle(0.0, y, w, GROUND_HEIGHT, soil);
     draw_rectangle(0.0, y, w, 9.0, grass);
     draw_rectangle(0.0, y, w, 3.0, grass_light);
-    let mut x = 10.0;
+    let mut x = 10.0 - offset - 40.0;
     while x < w {
         draw_rectangle(x, y + 18.0, 12.0, 3.0, soil_shadow);
         draw_rectangle(x + 17.0, y + 27.0, 8.0, 3.0, soil_shadow);
@@ -527,11 +587,12 @@ fn draw_centered_text(text: &str, y: f32, size: u16, color: Color, font: Option<
     );
 }
 
-fn draw_hud(score: u32, high_score: u32, font: Option<&Font>) {
+fn draw_hud(score: u32, high_score: u32, font: Option<&Font>, timer: f32) {
     let dark = Color::from_rgba(49, 87, 108, 255);
     let score_text = score.to_string();
-    draw_centered_text(&score_text, 63.0, 52, dark, font);
-    draw_centered_text(&score_text, 60.0, 52, WHITE, font);
+    let size = (52.0 + (timer / 0.25 * std::f32::consts::PI).sin() * 12.0) as u16;
+    draw_centered_text(&score_text, 63.0, size, dark, font);
+    draw_centered_text(&score_text, 60.0, size, WHITE, font);
     draw_centered_text(&format!("Best: {}", high_score), 87.0, 20, dark, font);
 }
 
@@ -586,4 +647,75 @@ fn draw_game_over_screen(score: u32, high_score: u32, font: Option<&Font>) {
     draw_centered_text(&format!("Best: {}", high_score), cy + 35.0, 24, muted, font);
     draw_rectangle(cx - 140.0, cy + 65.0, 280.0, 48.0, green);
     draw_centered_text("PRESS R TO RETRY", cy + 96.0, 24, WHITE, font);
+}
+
+struct Particle {
+    position: Vec2,
+    velocity: Vec2,
+    life: f32,
+    duration: f32,
+    size: f32,
+    color: Color,
+    angle: f32,
+}
+
+fn spawn_particles(particles: &mut Vec<Particle>, bird: &Bird, impact: bool) {
+    let count = if impact { 22 } else { 5 };
+    for i in 0..count {
+        // Deterministic variation keeps visual effects separate from obstacle RNG.
+        let phase = i as f32 * 2.399963;
+        let direction = vec2(phase.cos(), phase.sin());
+        let duration = if impact {
+            0.35 + (i % 5) as f32 * 0.045
+        } else {
+            0.28 + i as f32 * 0.035
+        };
+        let velocity = if impact {
+            direction * (90.0 + (i % 7) as f32 * 20.0)
+        } else {
+            vec2(-95.0 - i as f32 * 12.0, 45.0 + direction.y * 55.0)
+        };
+        particles.push(Particle {
+            position: vec2(
+                bird.position.x - if impact { 0.0 } else { 23.0 },
+                bird.position.y + direction.y * 9.0,
+            ),
+            velocity,
+            life: duration,
+            duration,
+            size: 3.0 + (i % 4) as f32,
+            color: if i % 2 == 0 {
+                Color::from_rgba(255, 211, 78, 255)
+            } else {
+                Color::from_rgba(255, 241, 182, 255)
+            },
+            angle: phase.to_degrees(),
+        });
+    }
+}
+
+fn update_particles(particles: &mut Vec<Particle>, dt: f32) {
+    for particle in particles.iter_mut() {
+        particle.life -= dt;
+        particle.velocity.y += 220.0 * dt;
+        particle.position += particle.velocity * dt;
+        particle.angle += 180.0 * dt;
+    }
+    particles.retain(|particle| particle.life > 0.0);
+}
+
+fn draw_particles(particles: &[Particle]) {
+    for particle in particles {
+        let remaining = (particle.life / particle.duration).clamp(0.0, 1.0);
+        let mut color = particle.color;
+        color.a = remaining;
+        draw_ellipse(
+            particle.position.x,
+            particle.position.y,
+            particle.size * remaining,
+            particle.size * 0.45 * remaining,
+            particle.angle,
+            color,
+        );
+    }
 }
