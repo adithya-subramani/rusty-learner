@@ -1,6 +1,11 @@
 use macroquad::prelude::*;
 
 const OBSTACLE_SPACING: f32 = 250.0;
+const GROUND_HEIGHT: f32 = 35.0;
+
+fn ground_y() -> f32 {
+    screen_height() - GROUND_HEIGHT
+}
 
 enum GameState {
     Ready,
@@ -84,7 +89,7 @@ impl Obstacle {
         let (anchor, y) = if rand::gen_range(0, 2) == 0 {
             (ObstacleAnchor::Top, 0.0)
         } else {
-            (ObstacleAnchor::Bottom, screen_height() - height)
+            (ObstacleAnchor::Bottom, ground_y() - height)
         };
 
         Self::new(Position::new(x, y), width, height, false, anchor)
@@ -128,6 +133,7 @@ impl Cloud {
 
 #[macroquad::main("Flappy bird")]
 async fn main() {
+    let font = load_ttf_font("assets/Nunito-Bold.ttf").await.ok();
     let mut high_score = 0;
     let mut game_state = GameState::Ready;
     let mut birdie = Bird::default_spawn();
@@ -146,20 +152,11 @@ async fn main() {
     loop {
         match game_state {
             GameState::Ready => {
-                clear_background(BLUE);
-                draw_text(
-                    "Press <Space> to play!",
-                    screen_width() / 2.0,
-                    screen_height() / 2.0,
-                    30.0,
-                    BLACK,
-                );
                 if is_key_pressed(KeyCode::Space) {
                     game_state = GameState::Playing;
                 }
             }
             GameState::Playing => {
-                clear_background(BLUE);
                 if is_key_pressed(KeyCode::Space) {
                     if birdie.position.y >= 30.0 {
                         birdie.velocity = -480.0;
@@ -169,7 +166,7 @@ async fn main() {
                 move_obstacles(&mut obstacles, score);
                 move_clouds(&mut clouds);
                 has_collided = detect_collision(&birdie, &obstacles)
-                    || birdie.position.y + birdie.size >= screen_height();
+                    || birdie.position.y + birdie.size >= ground_y();
                 if has_collided {
                     game_state = GameState::GameOver;
                 } else {
@@ -177,14 +174,6 @@ async fn main() {
                 }
             }
             GameState::GameOver => {
-                clear_background(RED);
-                draw_text(
-                    "GAME OVER!",
-                    screen_width() / 2.0,
-                    screen_height() / 2.0,
-                    30.0,
-                    BLACK,
-                );
                 if is_key_pressed(KeyCode::R) {
                     reset_game(
                         &mut game_state,
@@ -197,72 +186,186 @@ async fn main() {
                 }
             }
         }
+        clear_background(SKYBLUE);
+        draw_sky();
         draw_clouds(&clouds);
+        draw_hills();
         draw_bird(&birdie);
-        draw_obstacle(&obstacles);
+        if !matches!(game_state, GameState::Ready) {
+            draw_obstacles(&obstacles);
+        }
+        draw_ground();
         if score > high_score {
             high_score = score;
         }
-        draw_text(
-            format!("Your score: {}\t Highest score:{}", score, high_score),
-            20.0,
-            20.0,
-            30.0,
-            BLACK,
-        );
+        match game_state {
+            GameState::Ready => draw_ready_screen(high_score, font.as_ref()),
+            GameState::Playing => draw_hud(score, high_score, font.as_ref()),
+            GameState::GameOver => draw_game_over_screen(score, high_score, font.as_ref()),
+        }
         next_frame().await
     }
 }
 
 fn draw_bird(bird: &Bird) {
-    // Body
-    draw_circle(bird.position.x, bird.position.y, bird.size, YELLOW);
+    let x = bird.position.x;
+    let y = bird.position.y;
+    let s = bird.size / 30.0;
 
-    // Beak
-    let v1: Vec2 = Vec2 {
-        x: bird.position.x,
-        y: bird.position.y,
-    };
-    let v2: Vec2 = Vec2 {
-        x: bird.position.x,
-        y: bird.position.y + 15.0,
-    };
-    let v3: Vec2 = Vec2 {
-        x: bird.position.x + 45.0,
-        y: bird.position.y,
-    };
-    draw_triangle(v1, v2, v3, ORANGE);
+    let body = Color::from_rgba(255, 211, 78, 255);
+    let belly = Color::from_rgba(255, 241, 182, 255);
+    let wing = Color::from_rgba(230, 161, 38, 255);
+    let tail = Color::from_rgba(223, 160, 35, 255);
+    let beak = Color::from_rgba(240, 124, 50, 255);
+    let pupil = Color::from_rgba(37, 42, 50, 255);
+    let cheek = Color::from_rgba(244, 162, 103, 255);
+
+    // Tail
+    draw_triangle(
+        vec2(x - 19.0 * s, y - 6.0 * s),
+        vec2(x - 43.0 * s, y - 19.0 * s),
+        vec2(x - 37.0 * s, y + 8.0 * s),
+        tail,
+    );
+
+    // Oval body
+    draw_ellipse(x, y, 30.0 * s, 25.0 * s, 0.0, body);
+
+    // Belly
+    draw_ellipse(
+        x + 5.0 * s, y + 10.0 * s,
+        22.0 * s, 14.0 * s, 0.0, belly,
+    );
+
+    // Wing
+    draw_ellipse(
+        x - 13.0 * s, y + 5.0 * s,
+        17.0 * s, 10.0 * s, -18.0, wing,
+    );
 
     // Eye
-    draw_circle(bird.position.x + 12.0, bird.position.y - 15.0, 10.0, WHITE);
-    draw_circle(bird.position.x + 12.0, bird.position.y - 15.0, 5.0, BLACK);
+    draw_ellipse(
+        x + 14.0 * s, y - 10.0 * s,
+        10.0 * s, 12.0 * s, 0.0, WHITE,
+    );
+
+    // Pupil
+    draw_circle(
+        x + 17.0 * s, y - 10.0 * s,
+        5.5 * s, pupil,
+    );
+
+    // Eye highlight
+    draw_circle(
+        x + 19.0 * s, y - 13.0 * s,
+        2.0 * s, WHITE,
+    );
+
+    // Beak
+    draw_triangle(
+        vec2(x + 25.0 * s, y - 3.0 * s),
+        vec2(x + 42.0 * s, y + 4.0 * s),
+        vec2(x + 25.0 * s, y + 10.0 * s),
+        beak,
+    );
+
+    draw_ellipse(
+        x + 25.0 * s, y + 3.5 * s,
+        4.0 * s, 6.5 * s, 0.0, beak,
+    );
+
+    // Cheek
+    draw_ellipse(
+        x + 15.0 * s, y + 9.0 * s,
+        5.0 * s, 3.0 * s, 0.0, cheek,
+    );
 }
 
-fn draw_obstacle(obstacles: &Vec<Obstacle>) {
+fn draw_obstacles(obstacles: &Vec<Obstacle>) {
+    let base = Color::from_rgba(101, 184, 93, 255);
+    let highlight = Color::from_rgba(157, 217, 129, 255);
+    let shadow = Color::from_rgba(67, 156, 82, 255);
+    let border = Color::from_rgba(56, 139, 73, 255);
+
     for obstacle in obstacles {
+        let x = obstacle.position.x;
+        let y = obstacle.position.y;
+        let w = obstacle.width;
+        let h = obstacle.height;
+        let cap_y = obstacle.cap_y();
+
+        // Pipe body
+        draw_rectangle(x, y, w, h, base);
+
+        // Highlight
+        draw_rectangle(x + 8.0, y, 10.0, h, highlight);
+
+        // Shadow
+        draw_rectangle(x + w - 14.0, y, 14.0, h, shadow);
+
+        // Body outline
+        draw_rectangle_lines(x, y, w, h, 2.0, border);
+
+        // Pipe cap
         draw_rectangle(
-            obstacle.position.x,
-            obstacle.position.y,
-            obstacle.width,
-            obstacle.height,
-            GREEN,
+            x - 10.0, cap_y, w + 20.0, 15.0, base,
         );
+
+        // Cap highlight
         draw_rectangle(
-            obstacle.position.x - 10.0,
-            obstacle.cap_y(),
-            obstacle.width + 20.0,
-            15.0,
-            GREEN,
+            x - 3.0, cap_y + 3.0, 12.0, 9.0, highlight,
+        );
+
+        // Cap shadow
+        draw_rectangle(
+            x - 10.0, cap_y + 10.0, w + 20.0, 5.0, shadow,
+        );
+
+        // Cap outline
+        draw_rectangle_lines(
+            x - 10.0, cap_y, w + 20.0, 15.0, 2.0, border,
         );
     }
 }
 
 fn draw_clouds(clouds: &Vec<Cloud>) {
+    let white = Color::from_rgba(249, 252, 255, 255);
+    let shadow = Color::from_rgba(220, 238, 248, 255);
+
     for cloud in clouds {
-        draw_circle(cloud.position.x, cloud.position.y, cloud.size, WHITE);
-        draw_circle(cloud.position.x + ((cloud.size /2.0) as f32), cloud.position.y, cloud.size, WHITE);
-        draw_circle(cloud.position.x - ((cloud.size /2.0) as f32), cloud.position.y, cloud.size, WHITE);
-        draw_circle(cloud.position.x, cloud.position.y - ((cloud.size /2.0) as f32), cloud.size, WHITE);
+        let x = cloud.position.x;
+        let y = cloud.position.y;
+        let s = cloud.size;
+
+        // Soft bottom shadow
+        draw_ellipse(
+            x, y + s * 0.2,
+            s * 1.5, s * 0.52, 0.0, shadow,
+        );
+
+        // Left puff
+        draw_ellipse(
+            x - s * 0.85, y,
+            s * 0.65, s * 0.57, 0.0, white,
+        );
+
+        // Main puff
+        draw_ellipse(
+            x - s * 0.13, y - s * 0.45,
+            s * 0.8, s * 0.78, 0.0, white,
+        );
+
+        // Right puff
+        draw_ellipse(
+            x + s * 0.72, y - s * 0.18,
+            s * 0.67, s * 0.62, 0.0, white,
+        );
+
+        // Smooth connecting base
+        draw_ellipse(
+            x, y + s * 0.05,
+            s * 1.37, s * 0.47, 0.0, white,
+        );
     }
 }
 
@@ -280,9 +383,9 @@ fn gravity(bird: &mut Bird) {
         bird.position.y = bird.size;
     }
 
-    if bird.position.y > screen_height() - bird.size {
+    if bird.position.y > ground_y() - bird.size {
         bird.velocity = 0.0;
-        bird.position.y = screen_height() - bird.size;
+        bird.position.y = ground_y() - bird.size;
     }
 }
 
@@ -389,4 +492,98 @@ fn reset_game(
 
     *has_collided = false;
     *score = 0;
+}
+
+fn draw_sky() {
+    let top = Color::from_rgba(121, 201, 245, 255);
+    let bottom = Color::from_rgba(208, 237, 249, 255);
+    let strip_height = screen_height() / 100.0;
+    for i in 0..100 {
+        let t = i as f32 / 99.0;
+        let color = Color::new(
+            top.r + (bottom.r - top.r) * t,
+            top.g + (bottom.g - top.g) * t,
+            top.b + (bottom.b - top.b) * t,
+            1.0,
+        );
+        draw_rectangle(0.0, i as f32 * strip_height, screen_width(), strip_height + 1.0, color);
+    }
+}
+
+fn draw_hills() {
+    let w = screen_width();
+    let y = ground_y();
+    let distant = Color::from_rgba(177, 220, 195, 255);
+    let near = Color::from_rgba(141, 203, 167, 255);
+    for i in 0..4 {
+        draw_ellipse(i as f32 * w / 3.0, y, w * 0.23, 120.0, 0.0, distant);
+    }
+    for i in 0..3 {
+        draw_ellipse(w * 0.15 + i as f32 * w * 0.4, y, w * 0.27, 65.0, 0.0, near);
+    }
+}
+
+fn draw_ground() {
+    let y = ground_y();
+    let w = screen_width();
+    let soil = Color::from_rgba(232, 199, 139, 255);
+    let grass = Color::from_rgba(101, 184, 93, 255);
+    let grass_light = Color::from_rgba(157, 217, 129, 255);
+    let soil_shadow = Color::from_rgba(209, 174, 116, 255);
+    draw_rectangle(0.0, y, w, GROUND_HEIGHT, soil);
+    draw_rectangle(0.0, y, w, 9.0, grass);
+    draw_rectangle(0.0, y, w, 3.0, grass_light);
+    let mut x = 10.0;
+    while x < w {
+        draw_rectangle(x, y + 18.0, 12.0, 3.0, soil_shadow);
+        draw_rectangle(x + 17.0, y + 27.0, 8.0, 3.0, soil_shadow);
+        x += 40.0;
+    }
+}
+
+fn draw_centered_text(text: &str, y: f32, size: u16, color: Color, font: Option<&Font>) {
+    let dimensions = measure_text(text, font, size, 1.0);
+    draw_text_ex(text, (screen_width() - dimensions.width) / 2.0, y, TextParams {
+        font,
+        font_size: size,
+        color,
+        ..Default::default()
+    });
+}
+
+fn draw_hud(score: u32, high_score: u32, font: Option<&Font>) {
+    let dark = Color::from_rgba(49, 87, 108, 255);
+    let score_text = score.to_string();
+    draw_centered_text(&score_text, 63.0, 52, dark, font);
+    draw_centered_text(&score_text, 60.0, 52, WHITE, font);
+    draw_centered_text(&format!("Best: {}", high_score), 87.0, 20, dark, font);
+}
+
+fn draw_ready_screen(high_score: u32, font: Option<&Font>) {
+    let cx = screen_width() / 2.0;
+    let cy = screen_height() / 2.0;
+    let dark = Color::from_rgba(49, 87, 108, 255);
+    draw_centered_text("Flappy Bird", cy - 110.0, 52, dark, font);
+    draw_rectangle(cx - 120.0, cy + 59.0, 240.0, 48.0, Color::from_rgba(35, 65, 82, 255));
+    draw_rectangle(cx - 120.0, cy + 55.0, 240.0, 48.0, dark);
+    draw_centered_text("SPACE TO PLAY", cy + 86.0, 24, WHITE, font);
+    draw_centered_text(&format!("Best score: {}", high_score), cy + 140.0, 22, dark, font);
+}
+
+fn draw_game_over_screen(score: u32, high_score: u32, font: Option<&Font>) {
+    let cx = screen_width() / 2.0;
+    let cy = screen_height() / 2.0;
+    let dark = Color::from_rgba(49, 87, 108, 255);
+    let muted = Color::from_rgba(99, 129, 149, 255);
+    let panel = Color::from_rgba(249, 252, 255, 255);
+    let green = Color::from_rgba(67, 156, 82, 255);
+    draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::from_rgba(20, 45, 64, 110));
+    draw_rectangle(cx - 170.0, cy - 132.0, 340.0, 280.0, Color::from_rgba(20, 45, 64, 70));
+    draw_rectangle(cx - 170.0, cy - 140.0, 340.0, 280.0, panel);
+    draw_centered_text("Game over!", cy - 85.0, 40, dark, font);
+    draw_centered_text("SCORE", cy - 43.0, 18, muted, font);
+    draw_centered_text(&score.to_string(), cy + 2.0, 48, dark, font);
+    draw_centered_text(&format!("Best: {}", high_score), cy + 35.0, 24, muted, font);
+    draw_rectangle(cx - 140.0, cy + 65.0, 280.0, 48.0, green);
+    draw_centered_text("PRESS R TO RETRY", cy + 96.0, 24, WHITE, font);
 }
